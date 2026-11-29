@@ -44,6 +44,7 @@
 .pin-Maintenance { border-color: #1a3a8b; background: #e8eefd; }
 .pin-Purchase    { border-color: #176a55; background: #e4f3ef; }
 .asset-pin       { border-color: #b58a2a; background: #fdf5e8; border-style: dashed; }
+.poi-pin         { border-color: #1a4a1a; background: #fff; border-style: dotted; width: 24px; height: 24px; font-size: 0.75rem; }
 
 .map-detail {
   display: none; background: white; border: 1px solid #ddd; border-radius: 8px;
@@ -95,6 +96,9 @@
       <span>
         <label><input type="checkbox" id="showAssets" checked onchange="render()"> Show assets</label>
       </span>
+      <span>
+        <label><input type="checkbox" id="showPois" checked onchange="render()"> Show points of interest</label>
+      </span>
       <span id="pinCount" style="color:#777;margin-left:auto"></span>
     </div>
 
@@ -110,8 +114,8 @@
 </div>
 
 <script>
-var propImages = [], currentPropId = null, routes = [], entries = [], assets = [];
-var selectedImageId = null, selectedEntryId = null, selectedAssetId = null;
+var propImages = [], currentPropId = null, routes = [], entries = [], assets = [], pois = [];
+var selectedImageId = null, selectedEntryId = null, selectedAssetId = null, selectedPoiId = null;
 
 // Same category icons as the Asset Registry page
 var ASSET_ICONS = {
@@ -172,6 +176,7 @@ async function init() {
     routes = await (await fetch('/api/routes')).json();
     entries = await (await fetch('/api/log')).json();
     assets = await (await fetch('/api/assets')).json();
+    pois = await (await fetch('/api/pois')).json();
   } catch (e) { /* leave empty */ }
 
   if (!propImages.length) {
@@ -346,6 +351,18 @@ function render() {
       '</div>';
     }).join('');
   }
+  // Points of interest: like assets, not tied to a date
+  if (document.getElementById('showPois').checked) {
+    pinHtml += pois.filter(function(p) {
+      return p.loc && p.loc.img === selectedImageId;
+    }).map(function(p) {
+      var sel = (p.id === selectedPoiId) ? ' selected' : '';
+      return '<div class="map-pin poi-pin' + sel + '"' +
+        ' style="left:' + (p.loc.x * 100) + '%;top:' + (p.loc.y * 100) + '%"' +
+        ' title="' + escAttr(p.name) + '"' +
+        ' onclick="selectPoiPin(\'' + sanFn(p.id) + '\')">📍</div>';
+    }).join('');
+  }
   document.getElementById('pinLayer').innerHTML = pinHtml;
 
   var rangeLabel = (r.from === r.to) ? String(r.from) : r.from + '–' + r.to;
@@ -354,9 +371,38 @@ function render() {
     ' in ' + (allYears ? rangeLabel : monthIdxLabel(+slider.value));
 }
 
+function poiById(id) {
+  for (var i = 0; i < pois.length; i++) if (pois[i].id === id) return pois[i];
+  return null;
+}
+function selectPoiPin(id) {
+  selectedPoiId = (selectedPoiId === id) ? null : id;
+  selectedEntryId = null;
+  selectedAssetId = null;
+  render();
+  var panel = document.getElementById('mapDetail');
+  var p = selectedPoiId && poiById(id);
+  if (!p) { panel.classList.remove('open'); return; }
+  // Every entry logged at this point, newest first
+  var linked = entries.filter(function(e) { return e.poiId === p.id; })
+    .sort(function(a, b) { return (b.datetime || '').localeCompare(a.datetime || ''); });
+  var rows = linked.slice(0, 8).map(function(e) {
+    return '<div style="font-size:0.84rem;margin-top:4px"><a href="/activity#entry-' + sanFn(e.id) + '" style="color:#1a4a1a">' +
+      (TYPE_ICONS[e.type] || '') + ' ' + escHtml(entryTitle(e)) + '</a> <span style="color:#888">· ' + fmtDate(e.datetime) + '</span></div>';
+  }).join('');
+  panel.innerHTML =
+    '<div class="md-title">📍 ' + escHtml(p.name) + '</div>' +
+    '<div class="md-meta">Point of interest · ' + linked.length + ' ' + (linked.length === 1 ? 'entry' : 'entries') + ' logged here</div>' +
+    (p.notes ? '<div style="font-size:0.85rem;color:#555;margin-top:6px;font-style:italic">' + escHtml(p.notes) + '</div>' : '') +
+    rows +
+    (linked.length > 8 ? '<div style="font-size:0.8rem;color:#888;margin-top:4px">+ ' + (linked.length - 8) + ' more</div>' : '') +
+    '<div style="margin-top:10px"><a class="btn btn-secondary" style="font-size:0.8rem;padding:6px 14px;text-decoration:none" href="/settings#pois">Manage points of interest</a></div>';
+  panel.classList.add('open');
+}
 function selectAssetPin(id) {
   selectedAssetId = (selectedAssetId === id) ? null : id;
   selectedEntryId = null;
+  selectedPoiId = null;
   render();
   var panel = document.getElementById('mapDetail');
   if (!selectedAssetId) { panel.classList.remove('open'); return; }
@@ -381,6 +427,7 @@ function selectAssetPin(id) {
 function selectPin(id) {
   selectedEntryId = (selectedEntryId === id) ? null : id;
   selectedAssetId = null;
+  selectedPoiId = null;
   render();
   var panel = document.getElementById('mapDetail');
   if (!selectedEntryId) { panel.classList.remove('open'); return; }
@@ -394,7 +441,8 @@ function selectPin(id) {
   }).join('');
   panel.innerHTML =
     '<div class="md-title">' + (TYPE_ICONS[e.type] || '') + ' ' + escHtml(entryTitle(e)) + '</div>' +
-    '<div class="md-meta">' + escHtml(e.type) + ' · ' + fmtDate(e.datetime) + '</div>' +
+    '<div class="md-meta">' + escHtml(e.type) + ' · ' + fmtDate(e.datetime) +
+      (e.poiId && poiById(e.poiId) ? ' · 📍 ' + escHtml(poiById(e.poiId).name) : '') + '</div>' +
     (photos ? '<div class="md-photos">' + photos + '</div>' : '') +
     '<div style="margin-top:10px"><a class="btn btn-secondary" style="font-size:0.8rem;padding:6px 14px;text-decoration:none" href="/activity#entry-' + e.id + '">Open in Activity Log</a></div>';
   panel.classList.add('open');

@@ -288,6 +288,7 @@
     if (!d.bucks) d.bucks = [];
     if (!d.censusCampaigns) d.censusCampaigns = [];
     if (!d.assets) d.assets = [];
+    if (!d.pois) d.pois = [];
     if (!d.reminders) d.reminders = [];
     if (!d.customEvents) d.customEvents = [];
     if (!d.reportsMeta) d.reportsMeta = {};
@@ -666,6 +667,52 @@
       }
     }
 
+    // Points of interest: named, reusable spots on the property map that an
+    // entry can use as its location. Entries keep a copy of the POI's loc
+    // (plus poiId) so every view that reads e.loc keeps working; moving a POI
+    // moves its linked entries, deleting one leaves them at its last spot.
+    if (pathname === '/api/pois') {
+      if (method === 'GET') return json(data.pois);
+      if (method === 'POST') {
+        var poi = {
+          id: String(Date.now()),
+          name: body.name || 'Unnamed Point',
+          notes: body.notes || '',
+          loc: body.loc || null,
+          createdAt: now
+        };
+        data.pois.push(poi);
+        await saveData(data);
+        return json(poi);
+      }
+    }
+
+    if ((m = pathname.match(/^\/api\/pois\/([^/]+)$/))) {
+      var poiId = m[1];
+      if (method === 'PUT') {
+        var poi2 = data.pois.find(function(x) { return x.id === poiId; });
+        if (!poi2) return json({ error: 'Point of interest not found' }, 404);
+        ['name', 'notes', 'loc'].forEach(function(k) {
+          if (body[k] !== undefined) poi2[k] = body[k];
+        });
+        if (body.loc !== undefined) {
+          data.log.forEach(function(e) {
+            if (e && e.poiId === poiId) e.loc = poi2.loc ? { img: poi2.loc.img, x: poi2.loc.x, y: poi2.loc.y } : null;
+          });
+        }
+        await saveData(data);
+        return json(poi2);
+      }
+      if (method === 'DELETE') {
+        data.pois = data.pois.filter(function(x) { return x.id !== poiId; });
+        data.log.forEach(function(e) {
+          if (e && e.poiId === poiId) e.poiId = '';
+        });
+        await saveData(data);
+        return json({ ok: true });
+      }
+    }
+
     if (pathname === '/api/reminders') {
       if (method === 'GET') return json(data.reminders);
       if (method === 'POST') {
@@ -868,6 +915,9 @@
         });
         (inc.assets || []).forEach(function(a2) {
           if (!data.assets.some(function(x) { return x.id === a2.id; })) data.assets.push(a2);
+        });
+        (inc.pois || []).forEach(function(p3) {
+          if (!data.pois.some(function(x) { return x.id === p3.id; })) data.pois.push(p3);
         });
         (inc.reminders || []).forEach(function(r3) {
           if (!data.reminders.some(function(x) { return x.id === r3.id; })) data.reminders.push(r3);
