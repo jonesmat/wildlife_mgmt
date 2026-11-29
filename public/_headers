@@ -6,7 +6,9 @@
 # data:/blob: URLs, so img-src allows them. The only permitted off-origin
 # endpoints are Google's, for the optional Drive sync (script + token iframe
 # from accounts.google.com, Drive/userinfo APIs on *.googleapis.com); all
-# other off-origin loads and sends stay blocked. That matters because all
+# other off-origin loads and sends stay blocked. 'wasm-unsafe-eval' and
+# worker-src blob: exist only for the vendored HEIC decoder (vendor/heic-to.js),
+# which compiles libheif WASM inside a blob: worker; neither permits eval(). That matters because all
 # PII lives in the browser (IndexedDB): a tight connect-src/form-action
 # cuts off the easy exfiltration paths even if markup injection slips in.
 # COOP is same-origin-allow-popups (not same-origin) because the Google
@@ -22,7 +24,7 @@
 # serve strong ETags, so revalidation is a cheap 304 from the edge and every
 # deploy is picked up on the next navigation.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://accounts.google.com https://www.googleapis.com https://oauth2.googleapis.com https://cloudflareinsights.com; frame-src https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; worker-src 'self' blob:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://accounts.google.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://accounts.google.com https://www.googleapis.com https://oauth2.googleapis.com https://cloudflareinsights.com; frame-src https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer

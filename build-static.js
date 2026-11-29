@@ -49,8 +49,10 @@ async function buildOne(rel) {
   const ext = path.extname(rel).toLowerCase();
   const before = fs.statSync(srcPath).size;
 
-  // Non-text assets and Cloudflare config files are copied verbatim.
-  if (ext !== '.html' && ext !== '.js' && ext !== '.css') {
+  // Non-text assets, Cloudflare config files, and vendored third-party
+  // libraries (already minified upstream) are copied verbatim.
+  const vendored = rel.split(path.sep)[0] === 'vendor';
+  if (vendored || (ext !== '.html' && ext !== '.js' && ext !== '.css')) {
     fs.copyFileSync(srcPath, outPath);
     return { rel, copied: true, before, after: before };
   }

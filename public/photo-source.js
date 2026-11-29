@@ -9,7 +9,9 @@
 // desktop (fine pointer) there's no camera concept, so it just opens the
 // file picker directly.
 //
-//   pickPhoto({ multiple: true }, function (FileList) { ... })
+//   pickPhoto({ multiple: true }, function (files) { ... })
+//
+// HEIC/HEIF picks are converted to JPEG before the callback runs (see below).
 //
 // Include with <script src="/photo-source.js"></script> before any script
 // that calls pickPhoto.
@@ -36,7 +38,10 @@
   function openInput(opts, onFiles) {
     var input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'image/*';
+    // Desktop file dialogs often filter .heic out of image/*, so name it
+    // explicitly there. Not on phones: listing HEIC stops iOS from
+    // auto-converting library picks to JPEG.
+    input.accept = opts.desktop ? 'image/*,.heic,.heif' : 'image/*';
     if (opts.multiple) input.multiple = true;
     if (opts.capture) input.setAttribute('capture', 'environment'); // rear camera
     input.style.position = 'fixed';
@@ -125,11 +130,122 @@
     document.body.appendChild(overlay);
   }
 
+  // ── HEIC/HEIF → JPEG ──
+  //
+  // iPhones shoot HEIC. iOS Safari usually hands file inputs a JPEG anyway,
+  // but HEIC files reach us from Android HEIF cameras, from photos copied to
+  // a PC, and from desktop browsers. Chrome/Edge/Firefox can't decode HEIC in
+  // <img> or <canvas>, so the downscale/thumbnail pipeline would fail and the
+  // stored file wouldn't display. Every picked HEIC is therefore converted to
+  // a JPEG File (same base name, .jpg) before callers see it, so they need
+  // no HEIC awareness of their own.
+
+  var HEIC_TYPES = /^image\/hei[cf](-sequence)?$/i;
+  var HEIC_EXT = /\.hei[cf]$/i;
+
+  // Windows often reports an empty type for .heic, so check the name too
+  function isHeicFile(file) {
+    return HEIC_TYPES.test(file.type || '') || HEIC_EXT.test(file.name || '');
+  }
+
+  function jpegName(name) {
+    return String(name || 'photo').replace(HEIC_EXT, '') + '.jpg';
+  }
+
+  function canvasToJpeg(source, w, h) {
+    var canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    canvas.getContext('2d').drawImage(source, 0, 0, w, h);
+    return new Promise(function(resolve, reject) {
+      canvas.toBlob(function(b) { b ? resolve(b) : reject(new Error('encode failed')); }, 'image/jpeg', 0.92);
+    });
+  }
+
+  // Safari (macOS 11+/iOS 17+) decodes HEIC itself — fast, no download.
+  function nativeHeicToJpeg(file) {
+    if (typeof createImageBitmap !== 'function') return Promise.reject(new Error('no createImageBitmap'));
+    return createImageBitmap(file).then(function(bmp) {
+      return canvasToJpeg(bmp, bmp.width, bmp.height).finally(function() {
+        if (bmp.close) bmp.close();
+      });
+    });
+  }
+
+  // Everyone else: libheif (WASM), ~3 MB, fetched only the first time it's needed
+  var decoderPromise = null;
+  function loadDecoder() {
+    if (!decoderPromise) {
+      decoderPromise = import('/vendor/heic-to.js').then(function(mod) { return mod.heicTo; });
+      decoderPromise.catch(function() { decoderPromise = null; }); // allow retry (e.g. was offline)
+    }
+    return decoderPromise;
+  }
+
+  function heicToJpeg(file) {
+    return nativeHeicToJpeg(file).catch(function() {
+      return loadDecoder().then(function(heicTo) {
+        return heicTo({ blob: file, type: 'image/jpeg', quality: 0.92 });
+      });
+    }).then(function(blob) {
+      return new File([blob], jpegName(file.name), { type: 'image/jpeg', lastModified: file.lastModified });
+    });
+  }
+
+  function showConverting(count) {
+    addStyles();
+    var overlay = document.createElement('div');
+    overlay.className = 'ps-overlay ps-busy';
+    overlay.innerHTML = '<div class="ps-sheet" role="status" aria-live="polite">' +
+      '<div class="ps-title" style="margin:6px 0">Converting ' +
+      (count > 1 ? count + ' HEIC photos' : 'HEIC photo') + '…</div></div>';
+    document.body.appendChild(overlay);
+    return function() { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+  }
+
+  function notify(msg) {
+    if (typeof window.appDialog === 'function') window.appDialog(msg);
+    else alert(msg);
+  }
+
+  // Resolves to an array of Files with every HEIC/HEIF swapped for a JPEG.
+  // A file that can't be converted is dropped, with one message naming them.
+  function normalizePhotoFiles(fileList) {
+    var files = Array.prototype.slice.call(fileList || []);
+    var heicCount = files.filter(isHeicFile).length;
+    if (!heicCount) return Promise.resolve(files);
+    var hide = showConverting(heicCount);
+    var failed = [];
+    return Promise.all(files.map(function(f) {
+      if (!isHeicFile(f)) return f;
+      return heicToJpeg(f).catch(function(err) {
+        console.error('HEIC conversion failed:', f.name, err);
+        failed.push(f.name);
+        return null;
+      });
+    })).then(function(out) {
+      hide();
+      if (failed.length) {
+        notify('Couldn’t convert ' + (failed.length > 1 ? 'these HEIC photos' : 'this HEIC photo') +
+          ':\n' + failed.join('\n') + '\n\nTry exporting ' + (failed.length > 1 ? 'them' : 'it') +
+          ' as JPEG, or check your connection (the converter downloads on first use).');
+      }
+      return out.filter(Boolean);
+    });
+  }
+  window.normalizePhotoFiles = normalizePhotoFiles;
+
   // opts.multiple — allow selecting several at once (library path only).
+  // onFiles gets an array-like of Files (HEIC already converted to JPEG).
   window.pickPhoto = function(opts, onFiles) {
     opts = opts || {};
     if (typeof onFiles !== 'function') return;
-    if (prefersChooser()) showChooser(opts, onFiles);
-    else openInput({ multiple: opts.multiple }, onFiles);
+    var deliver = function(fileList) {
+      normalizePhotoFiles(fileList).then(function(files) {
+        if (files.length) onFiles(files);
+      });
+    };
+    if (prefersChooser()) showChooser(opts, deliver);
+    else openInput({ multiple: opts.multiple, desktop: true }, deliver);
   };
 })();
