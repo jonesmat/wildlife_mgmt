@@ -720,6 +720,12 @@
       <!-- Location on property (all types except Census) -->
       <div class="entry-photos-section" id="locSection">
         <label style="font-size:0.85rem;font-weight:600;display:block;margin-bottom:6px">Location on Property</label>
+        <div id="poiRow" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+          <select id="fPoi" onchange="poiSelected()" style="max-width:280px" aria-label="Point of interest">
+            <option value="">Custom spot (set on map)</option>
+          </select>
+          <a href="/settings#pois" id="poiManageLink" style="font-size:0.82rem;color:#1a4a1a">Manage points of interest</a>
+        </div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
           <button type="button" class="btn btn-secondary" onclick="openLocPicker()">&#128205; Set Location</button>
           <span id="locStatus" style="font-size:0.85rem;color:#777">No location set</span>
@@ -811,6 +817,8 @@ var photoQuality = 'balanced'; // photo downscaling setting ('original'|'high'|'
 var propImages = [];      // property images from settings: [{ id, filename, uploadedAt }]
 var currentPropId = null; // active property image id
 var pendingLoc = null;    // location for the entry being edited: { img, x, y } (x/y are 0-1 fractions)
+var pendingPoiId = null;  // point of interest the entry's location comes from, if any
+var logPois = [];         // points of interest from settings: [{ id, name, notes, loc }]
 var modalLoc = null;      // staged location while the picker modal is open
 var locModalImgId = null; // property image shown in the open picker
 
@@ -838,6 +846,10 @@ async function init() {
     logAssets = await (await fetch('/api/assets')).json();
   } catch (e) { logAssets = []; }
   populateAssetSelect();
+  try {
+    logPois = await (await fetch('/api/pois')).json();
+  } catch (e) { logPois = []; }
+  populatePoiSelect();
   var routeSel = document.getElementById('ce-routeId');
   logRoutes.forEach(function(r) {
     var opt = document.createElement('option');
@@ -1345,6 +1357,7 @@ function editEntry(id) {
   renderFormPhotos();
   document.getElementById('f-cost').value = e.cost || '';
   pendingLoc = e.loc || null;
+  pendingPoiId = (e.poiId && poiById(e.poiId)) ? e.poiId : null;
   updateLocUI();
   updateMoonUI();
   // Open the form in place of the entry's card instead of jumping to the top
@@ -1405,6 +1418,7 @@ function resetForm() {
   pendingPhotos = [];
   renderFormPhotos();
   pendingLoc = null;
+  pendingPoiId = null;
   updateLocUI();
   updateMoonUI();
 }
@@ -1930,7 +1944,8 @@ function captureFormState() {
       return { filename: p.filename, isNew: !!p.isNew };
     }),
     originalPhotos: originalPhotos,
-    loc: pendingLoc
+    loc: pendingLoc,
+    poiId: pendingPoiId
   };
   getTypeFields(type).forEach(function(f) {
     var el = document.getElementById(f);
@@ -1972,6 +1987,7 @@ function restoreFormState(state, newRouteId) {
   originalPhotos = state.originalPhotos || [];
   renderFormPhotos();
   pendingLoc = state.loc || null;
+  pendingPoiId = (state.poiId && poiById(state.poiId)) ? state.poiId : null;
   updateLocUI();
   updateMoonUI();
   if (newRouteId) document.getElementById('ce-routeId').value = newRouteId;
@@ -2142,7 +2158,41 @@ function locMapClick(ev) {
 
 function saveLoc() {
   pendingLoc = modalLoc;
+  pendingPoiId = null; // a hand-picked spot replaces any point of interest
   closeLocPicker();
+  updateLocUI();
+}
+
+// ── Points of interest ──
+function poiById(id) {
+  for (var i = 0; i < logPois.length; i++) if (logPois[i].id === id) return logPois[i];
+  return null;
+}
+
+function populatePoiSelect() {
+  var sel = document.getElementById('fPoi');
+  logPois.slice().sort(function(a, b) { return (a.name || '').localeCompare(b.name || ''); }).forEach(function(p) {
+    if (!p.loc) return;
+    var opt = document.createElement('option');
+    opt.value = p.id;
+    opt.textContent = '📍 ' + p.name;
+    sel.appendChild(opt);
+  });
+  // With no points yet, just offer the way to create them
+  sel.style.display = logPois.length ? '' : 'none';
+  document.getElementById('poiManageLink').textContent = logPois.length
+    ? 'Manage points of interest' : '+ Save spots you reuse as points of interest';
+}
+
+function poiSelected() {
+  var p = poiById(document.getElementById('fPoi').value);
+  if (p && p.loc) {
+    pendingPoiId = p.id;
+    pendingLoc = { img: p.loc.img, x: p.loc.x, y: p.loc.y };
+  } else {
+    // Back to a custom spot: keep the current marker as a starting point
+    pendingPoiId = null;
+  }
   updateLocUI();
 }
 
@@ -2152,12 +2202,16 @@ function closeLocPicker() {
 
 function clearLoc() {
   pendingLoc = null;
+  pendingPoiId = null;
   updateLocUI();
 }
 
 function updateLocUI() {
   var fn = pendingLoc && propImgFile(pendingLoc.img);
-  document.getElementById('locStatus').textContent = fn ? 'Location set ✓' : 'No location set';
+  var poi = pendingPoiId && poiById(pendingPoiId);
+  document.getElementById('fPoi').value = poi ? poi.id : '';
+  document.getElementById('locStatus').textContent = !fn ? 'No location set'
+    : poi ? 'At ' + poi.name + ' ✓' : 'Location set ✓';
   document.getElementById('locClearBtn').style.display = fn ? '' : 'none';
   var preview = document.getElementById('locPreview');
   if (fn) {
@@ -2175,8 +2229,10 @@ function locDetailHtml(e) {
   if (!e.loc || !e.loc.img) return '';
   var fn = propImgFile(e.loc.img);
   if (!fn) return '';
+  var poi = e.poiId && poiById(e.poiId);
   return '<div style="margin-top:10px">' +
-    '<div style="font-size:0.72rem;font-weight:600;color:#777;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:4px">Location</div>' +
+    '<div style="font-size:0.72rem;font-weight:600;color:#777;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:4px">Location' +
+      (poi ? ' <span style="text-transform:none;letter-spacing:0;color:#1a4a1a">— 📍 ' + escHtml(poi.name) + '</span>' : '') + '</div>' +
     '<div style="position:relative;max-width:320px;border:1px solid #ddd;border-radius:6px;overflow:hidden">' +
       '<img src="/property-images/thumb-' + fn + '" onerror="this.onerror=null;this.src=\'/property-images/' + fn + '\'" style="width:100%;display:block" alt="Location on property">' +
       '<span class="loc-crosshair" style="left:' + (e.loc.x * 100) + '%;top:' + (e.loc.y * 100) + '%">&#10010;</span>' +
@@ -2281,6 +2337,7 @@ async function saveEntry() {
     type: type,
     photos: pendingPhotos.filter(function(p) { return p.uploaded; }).map(function(p) { return p.filename; }),
     loc: (type === 'Census') ? null : pendingLoc,
+    poiId: (type === 'Census' || !pendingLoc) ? '' : (pendingPoiId || ''),
     moon: MOON_TYPES[type] ? moonFromForm() : null,
     cost: (type === 'Purchase') ? '' : document.getElementById('f-cost').value
   };

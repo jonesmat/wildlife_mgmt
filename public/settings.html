@@ -66,6 +66,7 @@
     <div class="sidebar-section">Settings</div>
     <div class="sidebar-item active" id="nav-property" onclick="showPane('property')">Property</div>
     <div class="sidebar-item" id="nav-routes" onclick="showPane('routes')">Routes</div>
+    <div class="sidebar-item" id="nav-pois" onclick="showPane('pois')">Points of Interest</div>
     <div class="sidebar-item" id="nav-photos" onclick="showPane('photos')">Photos</div>
     <div class="sidebar-item" id="nav-calendar" onclick="showPane('calendar')">Calendar</div>
     <div class="sidebar-item" id="nav-rainfall" onclick="showPane('rainfall')">Rainfall</div>
@@ -147,6 +148,46 @@
         </div>
       </div>
     </div>
+    <!-- Points of Interest pane -->
+    <div class="section" id="pois" style="display:none">
+      <div class="section-title">Points of Interest</div>
+      <div class="hint-block">
+        Name the spots you return to — stands, feeders, tanks, gates, food plots — once, then pick
+        one as an Activity Log entry's location instead of clicking the map every time. Moving a
+        point later moves every entry that uses it.
+      </div>
+
+      <div id="poisList" style="margin-top:14px">
+        <div style="color:#999;font-size:0.9rem">Loading...</div>
+      </div>
+
+      <div style="margin-top:14px">
+        <button class="btn btn-primary" id="newPoiBtn" onclick="startNewPoi()">Add Point of Interest</button>
+      </div>
+
+      <div id="poiEdit" style="display:none;margin-top:18px;border:2px solid #1a4a1a;border-radius:10px;padding:16px;background:#fafcf8">
+        <div class="section-subtitle" id="poiEditTitle">New Point of Interest</div>
+        <div class="form-group" style="max-width:340px">
+          <label>Name</label>
+          <input type="text" id="poiName" placeholder="e.g. North Ridge Stand">
+        </div>
+        <div class="form-group" style="max-width:520px">
+          <label>Notes (optional)</label>
+          <input type="text" id="poiNotes" placeholder="Access, landmarks, etc.">
+        </div>
+        <div style="font-size:0.82rem;color:#777;margin-bottom:8px">Click the map to place the point.</div>
+        <div id="poiMapWrap" style="position:relative;cursor:crosshair;display:inline-block;max-width:100%" onclick="poiMapClick(event)">
+          <img id="poiMapImg" draggable="false" style="display:block;max-width:100%;max-height:60vh" alt="Property map">
+          <span id="poiMark" style="display:none;position:absolute;transform:translate(-50%,-50%);color:#e01818;font-size:22px;font-weight:700;line-height:1;text-shadow:0 0 3px #fff,0 0 6px #fff;pointer-events:none">&#10010;</span>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+          <span style="flex:1"></span>
+          <button class="btn btn-secondary" onclick="cancelPoi()">Cancel</button>
+          <button class="btn btn-primary" id="poiSaveBtn" disabled onclick="savePoi()">Save Point</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Photos pane -->
     <div class="section" id="photos" style="display:none">
       <div class="section-title">Photos</div>
@@ -886,7 +927,7 @@ function escHtml(s) {
 }
 
 // ── Pane switching ──
-var PANES = ['property', 'routes', 'photos', 'calendar', 'rainfall', 'prefs', 'data', 'appinfo'];
+var PANES = ['property', 'routes', 'pois', 'photos', 'calendar', 'rainfall', 'prefs', 'data', 'appinfo'];
 
 function showPane(p) {
   PANES.forEach(function(id) {
@@ -1483,6 +1524,135 @@ async function deleteRoute(id) {
 // Arrived from a Census entry's "+ Create route" link?
 var createRouteReturn = new URLSearchParams(location.search).get('createRoute') === '1';
 
+// ── Points of Interest ──
+var pois = [];
+var editingPoiId = null;
+var poiImgId = null; // property image the editor map is showing
+var poiLoc = null;   // staged { img, x, y } while the editor is open
+
+async function loadPois() {
+  try { pois = await (await fetch('/api/pois')).json(); }
+  catch (e) { pois = []; }
+  renderPois();
+}
+
+function renderPois() {
+  var list = document.getElementById('poisList');
+  if (!pois.length) {
+    list.innerHTML = '<div style="color:#999;font-style:italic;font-size:0.9rem">No points of interest yet. Add your first one below.</div>';
+    return;
+  }
+  list.innerHTML = pois.slice().sort(function(a, b) { return (a.name || '').localeCompare(b.name || ''); }).map(function(p) {
+    var fn = p.loc && imgFileById(p.loc.img);
+    var preview = fn
+      ? '<div style="position:relative;width:160px;flex-shrink:0;border-radius:6px;overflow:hidden;border:1px solid #ddd">' +
+          '<img ' + propThumbAttr(fn) + ' style="width:100%;display:block">' +
+          '<span style="position:absolute;left:' + (p.loc.x * 100) + '%;top:' + (p.loc.y * 100) + '%;transform:translate(-50%,-50%);color:#e01818;font-size:14px;font-weight:700;line-height:1;text-shadow:0 0 2px #fff,0 0 4px #fff;pointer-events:none">&#10010;</span>' +
+        '</div>'
+      : '<div style="width:160px;flex-shrink:0;color:#999;font-size:0.8rem">Image unavailable</div>';
+    return '<div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;border:1px solid #ddd;border-radius:8px;padding:12px;margin-bottom:10px;background:white">' +
+      preview +
+      '<div style="flex:1">' +
+        '<div style="font-weight:600;font-size:0.95rem;color:#1a4a1a">&#128205; ' + escHtml(p.name) + '</div>' +
+        (p.notes ? '<div style="font-size:0.82rem;color:#555;margin-top:4px">' + escHtml(p.notes) + '</div>' : '') +
+        '<div style="display:flex;gap:8px;margin-top:10px">' +
+          '<button class="btn btn-secondary" style="font-size:0.78rem;padding:5px 12px" onclick="startEditPoi(\'' + sanFn(p.id) + '\')">Edit</button>' +
+          '<button class="btn btn-secondary" style="font-size:0.78rem;padding:5px 12px;color:#8b1a1a" onclick="deletePoi(\'' + sanFn(p.id) + '\')">Delete</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }).join('');
+}
+
+function openPoiPanel(title, imgId) {
+  poiImgId = imgId;
+  document.getElementById('poiEditTitle').textContent = title;
+  document.getElementById('poiMapImg').src = '/property-images/' + imgFileById(imgId);
+  document.getElementById('poiEdit').style.display = '';
+  document.getElementById('newPoiBtn').style.display = 'none';
+  redrawPoiMark();
+}
+
+function startNewPoi() {
+  if (!imgFileById(currentId)) {
+    appDialog('No property image yet.\nUpload one on the Property pane first.');
+    return;
+  }
+  editingPoiId = null;
+  poiLoc = null;
+  document.getElementById('poiName').value = '';
+  document.getElementById('poiNotes').value = '';
+  openPoiPanel('New Point of Interest', currentId);
+  document.getElementById('poiName').focus();
+}
+
+function startEditPoi(id) {
+  var p = pois.find(function(x) { return x.id === id; });
+  if (!p) return;
+  // Edit against the image the point was placed on, falling back to the current one
+  var imgId = (p.loc && imgFileById(p.loc.img)) ? p.loc.img : currentId;
+  if (!imgFileById(imgId)) {
+    appDialog('No property image yet.\nUpload one on the Property pane first.');
+    return;
+  }
+  editingPoiId = id;
+  poiLoc = (p.loc && p.loc.img === imgId) ? { img: p.loc.img, x: p.loc.x, y: p.loc.y } : null;
+  document.getElementById('poiName').value = p.name || '';
+  document.getElementById('poiNotes').value = p.notes || '';
+  openPoiPanel('Edit Point of Interest', imgId);
+}
+
+function poiMapClick(ev) {
+  var img = document.getElementById('poiMapImg');
+  var r = img.getBoundingClientRect();
+  var x = (ev.clientX - r.left) / r.width;
+  var y = (ev.clientY - r.top) / r.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  poiLoc = { img: poiImgId, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
+  redrawPoiMark();
+}
+
+function redrawPoiMark() {
+  var mark = document.getElementById('poiMark');
+  if (poiLoc) {
+    mark.style.left = (poiLoc.x * 100) + '%';
+    mark.style.top = (poiLoc.y * 100) + '%';
+    mark.style.display = '';
+  } else {
+    mark.style.display = 'none';
+  }
+  document.getElementById('poiSaveBtn').disabled = !poiLoc;
+}
+
+function cancelPoi() {
+  editingPoiId = null;
+  poiLoc = null;
+  document.getElementById('poiEdit').style.display = 'none';
+  document.getElementById('newPoiBtn').style.display = '';
+}
+
+async function savePoi() {
+  if (!poiLoc) return;
+  var body = {
+    name: document.getElementById('poiName').value.trim() || ('Point ' + (pois.length + 1)),
+    notes: document.getElementById('poiNotes').value.trim(),
+    loc: poiLoc
+  };
+  await fetch(editingPoiId ? '/api/pois/' + editingPoiId : '/api/pois', {
+    method: editingPoiId ? 'PUT' : 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  cancelPoi();
+  loadPois();
+}
+
+async function deletePoi(id) {
+  if (!(await appConfirm('Activity Log entries that use this point keep its location.', 'Delete this point of interest?'))) return;
+  await fetch('/api/pois/' + id, { method: 'DELETE' });
+  loadPois();
+}
+
 // ── Google Sync pane ──
 
 function renderGsyncPane() {
@@ -1596,7 +1766,7 @@ document.getElementById('darkModeToggle').checked = appTheme.isDark();
 loadPhotoSetting();
 loadCalendarPane();
 loadRainfallPane();
-load().then(loadRoutes).then(function() {
+load().then(loadRoutes).then(loadPois).then(function() {
   if (createRouteReturn) {
     showPane('routes');
     startDrawRoute();

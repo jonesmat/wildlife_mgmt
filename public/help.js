@@ -163,6 +163,9 @@
         { icon: '🔧', title: 'The asset layer',
           text: 'Feeders, troughs, blinds, and cameras pinned in the Asset Registry show as dashed gold pins, no matter the year filter.',
           chips: ['Show assets ☑'] },
+        { icon: '📍', title: 'Points of interest',
+          text: 'Named spots from Settings → Points of Interest show as dotted pins. Click one to see every entry logged there.',
+          chips: ['Show points of interest ☑'] },
         { icon: '⏱️', title: 'Replay the year',
           text: 'Use the year range and the month slider to scrub through time and watch the season’s work unfold.',
           chips: ['2024 → 2026', 'Jun 2026 ▸'] }
@@ -192,7 +195,7 @@
       title: 'Settings',
       slides: [
         { icon: '⚙️', title: 'Set up the ranch once',
-          text: 'Property details and photos, census routes, the season calendar, rainfall history, photo quality, and data management all live here.' },
+          text: 'Property details and photos, census routes, points of interest, the season calendar, rainfall history, photo quality, and data management all live here.' },
         { icon: '🛟', title: 'The most important thing in the app',
           text: 'All data lives in this browser — nothing is uploaded unless you turn on Google Sync. Protect it.',
           points: ['Download a backup regularly from Data Management',
@@ -204,7 +207,10 @@
           chips: ['Copy Instructions', 'Import JSON'] },
         { icon: '🗺️', title: 'Image and routes first',
           text: 'Upload a property image and draw your census routes before logging censuses — entries can then be tied to a route and a spot on the map.',
-          chips: ['Property', 'Routes'] }
+          chips: ['Property', 'Routes'] },
+        { icon: '📍', title: 'Name the spots you reuse',
+          text: 'Add stands, feeders, tanks and gates as Points of Interest. Log entries can then pick one as their location instead of clicking the map, and moving a point moves its entries with it.',
+          chips: ['Points of Interest', '📍 North Ridge Stand'] }
       ]
     },
     assets: {
