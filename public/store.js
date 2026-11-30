@@ -279,6 +279,47 @@
     return e;
   }
 
+  // Move every position placed on realign.fromId onto image toId, using the
+  // affine transform the user built by pinning matching spots on both images
+  // (m = [a, b, c, d, e, f]: x' = a*x + b*y + c, y' = d*x + e*y + f, all in
+  // 0..1 image fractions). Spots that land outside the new image stay on the
+  // old one so they still display correctly there. Routes move all-or-nothing.
+  function realignLocations(d, realign, toId) {
+    var m = realign && realign.m;
+    var fromId = realign && realign.fromId;
+    if (!fromId || !Array.isArray(m) || m.length !== 6 || !m.every(isFinite)) return null;
+    var EPS = 0.002; // forgive rounding right at the edge
+    function xf(p) {
+      var x = m[0] * p.x + m[1] * p.y + m[2];
+      var y = m[3] * p.x + m[4] * p.y + m[5];
+      if (x < -EPS || x > 1 + EPS || y < -EPS || y > 1 + EPS) return null;
+      return {
+        x: Math.round(Math.min(1, Math.max(0, x)) * 1000) / 1000,
+        y: Math.round(Math.min(1, Math.max(0, y)) * 1000) / 1000
+      };
+    }
+    var counts = { moved: 0, kept: 0 };
+    function moveLoc(obj) {
+      if (!obj || !obj.loc || obj.loc.img !== fromId) return;
+      var p = xf(obj.loc);
+      if (!p) { counts.kept++; return; }
+      obj.loc = { img: toId, x: p.x, y: p.y };
+      counts.moved++;
+    }
+    (d.log || []).forEach(moveLoc);
+    (d.assets || []).forEach(moveLoc);
+    (d.pois || []).forEach(moveLoc);
+    (d.routes || []).forEach(function(r) {
+      if (!r || r.imageId !== fromId) return;
+      var pts = (r.points || []).map(xf);
+      if (pts.some(function(p) { return !p; })) { counts.kept++; return; }
+      r.points = pts;
+      r.imageId = toId;
+      counts.moved++;
+    });
+    return counts;
+  }
+
   function migrateData(d) {
     if (!d.log) d.log = [];
     if (!d.propertyImages) d.propertyImages = [];
@@ -504,8 +545,9 @@
         }
         data.propertyImages.push({ id: iid, filename: ifn, name: iname, uploadedAt: now });
         data.currentPropertyImageId = iid;
+        var moved = body.realign ? realignLocations(data, body.realign, iid) : null;
         await saveData(data);
-        return json({ ok: true, id: iid, filename: ifn });
+        return json({ ok: true, id: iid, filename: ifn, moved: moved });
       }
     }
 

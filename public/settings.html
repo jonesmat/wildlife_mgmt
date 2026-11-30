@@ -43,6 +43,43 @@
   background: white; border-radius: 10px; padding: 24px 28px; width: 440px;
   max-width: calc(100vw - 48px); box-shadow: 0 8px 32px rgba(0,0,0,0.25);
 }
+.set-modal.align-modal {
+  width: 1100px; max-height: calc(100vh - 32px); overflow-y: auto; padding: 20px 22px;
+}
+.align-title { color: #1a4a1a; font-size: 1.05rem; margin-bottom: 6px; }
+.align-hint { font-size: 0.86rem; color: #555; margin-bottom: 10px; }
+.align-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; font-size: 0.82rem; color: #555; }
+.align-toolbar .btn { font-size: 0.78rem; padding: 5px 11px; }
+.align-zoom.active { background: #1a4a1a; color: white; border-color: #1a4a1a; }
+.align-cols { display: flex; gap: 14px; }
+.align-col { flex: 1 1 0; min-width: 0; }
+.align-col-title { font-size: 0.8rem; font-weight: 700; color: #1a4a1a; margin-bottom: 5px; }
+.align-col-title span { font-weight: 400; color: #777; }
+.align-scroll {
+  border: 2px solid #1a4a1a; border-radius: 8px; overflow: auto; max-height: 58vh; background: #f5f8f5;
+}
+.align-stage { position: relative; width: 100%; cursor: crosshair; }
+.align-stage img { width: 100%; display: block; user-select: none; }
+.align-pins { position: absolute; inset: 0; pointer-events: none; }
+.align-pin {
+  position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%;
+  background: #e01818; color: white; border: 2px solid white; font-size: 0.7rem; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 4px rgba(0,0,0,0.5);
+}
+.align-pin.pending { background: #f0a020; }
+.align-pin.after { background: #1f6fd1; }
+.align-pin.outside { background: #888; }
+.align-status { font-size: 0.84rem; color: #555; margin-top: 10px; min-height: 1.2em; }
+.align-status.warn { color: #a05a00; }
+.align-legend { font-size: 0.82rem; color: #444; margin: 10px 0 0 20px; columns: 2; column-gap: 28px; }
+.align-legend li { margin-bottom: 3px; break-inside: avoid; }
+.align-legend .muted { color: #999; }
+.align-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
+@media (max-width: 700px) {
+  .align-cols { flex-direction: column; }
+  .align-scroll { max-height: 40vh; }
+  .align-legend { columns: 1; }
+}
 </style>
 <script src="/google-sync.js"></script>
 <script src="/spa.js"></script>
@@ -83,8 +120,9 @@
         <div class="section-subtitle">Property Image</div>
         <div class="hint-block">
           Upload an aerial photo or map of your property. It is used to mark event locations.
-          Uploading a new image keeps the previous ones, so events recorded against an older
-          image still display correctly.
+          When you replace an image that already has locations on it, you'll pin a few matching
+          spots on the old and new images so those locations move onto the new one. Previous
+          images are kept, so anything that can't be moved still displays correctly.
         </div>
 
         <div id="currentImageArea" style="margin-top:14px">
@@ -757,6 +795,90 @@ Rules:
   </main>
 </div>
 
+<!-- Align new property image modal -->
+<div class="set-modal-overlay" id="alignModal">
+  <div class="set-modal align-modal">
+    <div id="alignPinStep">
+      <h3 class="align-title">Line up the new property image</h3>
+      <p class="align-hint">
+        So existing locations land in the right place, pin the <strong>same spots</strong> on both
+        images: click a spot on the current image, then that spot on the new one. Add at least
+        <strong>3 pairs</strong>, spread far apart (road intersections, building corners, pond edges).
+        A 4th pair lets the app check the fit.
+      </p>
+      <div class="align-toolbar">
+        <span>Zoom</span>
+        <button class="btn btn-secondary align-zoom" data-z="1" onclick="setAlignZoom(1)">1&times;</button>
+        <button class="btn btn-secondary align-zoom" data-z="2" onclick="setAlignZoom(2)">2&times;</button>
+        <button class="btn btn-secondary align-zoom" data-z="4" onclick="setAlignZoom(4)">4&times;</button>
+        <span style="flex:1"></span>
+        <button class="btn btn-secondary" id="alignUndoBtn" onclick="undoAlignPin()">Undo Last Pin</button>
+        <button class="btn btn-secondary" id="alignClearBtn" onclick="clearAlignPins()">Clear Pins</button>
+      </div>
+      <div class="align-cols">
+        <div class="align-col">
+          <div class="align-col-title">Current image <span id="alignOldCount"></span></div>
+          <div class="align-scroll" id="alignOldScroll">
+            <div class="align-stage" onclick="alignClick(event, 'old')">
+              <img id="alignOldImg" alt="Current property image" draggable="false">
+              <div class="align-pins" id="alignOldPins"></div>
+            </div>
+          </div>
+        </div>
+        <div class="align-col">
+          <div class="align-col-title">New image <span id="alignNewCount"></span></div>
+          <div class="align-scroll" id="alignNewScroll">
+            <div class="align-stage" onclick="alignClick(event, 'new')">
+              <img id="alignNewImg" alt="New property image" draggable="false">
+              <div class="align-pins" id="alignNewPins"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="align-status" id="alignStatus"></div>
+      <div class="align-actions">
+        <button class="btn btn-secondary" onclick="closeAlign()">Cancel</button>
+        <button class="btn btn-primary" id="alignPreviewBtn" disabled onclick="showAlignPreview()">Preview Locations</button>
+      </div>
+    </div>
+
+    <div id="alignPreviewStep" style="display:none">
+      <h3 class="align-title">Check recent locations</h3>
+      <p class="align-hint">
+        Recent activities as they sit on the current image (left) and where they will land on the new
+        image (right). If they line up with the same spots, accept the change.
+      </p>
+      <div class="align-cols">
+        <div class="align-col">
+          <div class="align-col-title">Before &mdash; current image</div>
+          <div class="align-scroll">
+            <div class="align-stage">
+              <img id="alignBeforeImg" alt="Current property image">
+              <div class="align-pins" id="alignBeforePins"></div>
+            </div>
+          </div>
+        </div>
+        <div class="align-col">
+          <div class="align-col-title">After &mdash; new image</div>
+          <div class="align-scroll">
+            <div class="align-stage">
+              <img id="alignAfterImg" alt="New property image">
+              <div class="align-pins" id="alignAfterPins"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <ol class="align-legend" id="alignLegend"></ol>
+      <div class="align-status" id="alignSummary"></div>
+      <div class="align-actions">
+        <button class="btn btn-secondary" onclick="closeAlign()">Cancel</button>
+        <button class="btn btn-secondary" onclick="backToAlignPins()">Adjust Pins</button>
+        <button class="btn btn-primary" id="alignAcceptBtn" onclick="acceptAlign()">Accept &amp; Update Image</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Import mode modal -->
 <div class="set-modal-overlay" id="importModal">
   <div class="set-modal">
@@ -891,20 +1013,294 @@ function uploadImage(fileList) {
       // Same downscaling as photos; maps get a larger 480px thumb to stay legible
       var dataUrl = await downscaleForUpload(reader.result);
       var thumbUrl = await makeScaledDataUrl(dataUrl, 480, 0.72);
-      var resp = await fetch('/api/property-images', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dataUrl: dataUrl, thumbUrl: thumbUrl, filename: file.name })
-      });
-      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      var upload = { dataUrl: dataUrl, thumbUrl: thumbUrl, filename: file.name };
+      // Replacing an image that already has locations on it: have the user line
+      // the two up first so those locations move onto the new image.
+      var placed = currentId ? await placedOnImage(currentId) : null;
       status.textContent = '';
-      load();
+      if (placed && placed.total) {
+        openAlign(upload, placed);
+        return;
+      }
+      await postPropertyImage(upload);
     } catch (err) {
       status.textContent = '';
       appDialog('Upload failed: ' + err.message);
     }
   };
   reader.readAsDataURL(file);
+}
+
+async function postPropertyImage(upload, realign) {
+  var body = Object.assign({}, upload);
+  if (realign) body.realign = realign;
+  var resp = await fetch('/api/property-images', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  if (!resp.ok) throw new Error('HTTP ' + resp.status);
+  var res = await resp.json();
+  await load();
+  loadRoutes();
+  loadPois();
+  return res;
+}
+
+// Everything with a position on image imgId: log entries, assets, POIs, routes
+async function placedOnImage(imgId) {
+  var got = await Promise.all(['/api/log', '/api/assets', '/api/pois', '/api/routes'].map(function(u) {
+    return fetch(u).then(function(r) { return r.json(); }).catch(function() { return []; });
+  }));
+  function onImg(o) { return o && o.loc && o.loc.img === imgId; }
+  var p = {
+    log: (got[0] || []).filter(onImg),
+    assets: (got[1] || []).filter(onImg),
+    pois: (got[2] || []).filter(onImg),
+    routes: (got[3] || []).filter(function(r) { return r && r.imageId === imgId; })
+  };
+  p.total = p.log.length + p.assets.length + p.pois.length + p.routes.length;
+  return p;
+}
+
+// ── Align a new property image to the current one ──
+// The user pins matching spots on both images; a least-squares affine fit
+// maps old-image fractions (0..1) to new-image fractions, which handles a
+// new image that is shifted, scaled, rotated or cropped differently.
+
+var align = null; // { upload, placed, oldPins, newPins, m, zoom }
+var ALIGN_PREVIEW_MAX = 10;
+
+function openAlign(upload, placed) {
+  align = { upload: upload, placed: placed, fromId: currentId, oldPins: [], newPins: [], m: null, zoom: 1 };
+  var oldSrc = '/property-images/' + sanFn(imgFileById(currentId));
+  document.getElementById('alignOldImg').src = oldSrc;
+  document.getElementById('alignBeforeImg').src = oldSrc;
+  document.getElementById('alignNewImg').src = upload.dataUrl;
+  document.getElementById('alignAfterImg').src = upload.dataUrl;
+  document.getElementById('alignPinStep').style.display = '';
+  document.getElementById('alignPreviewStep').style.display = 'none';
+  setAlignZoom(1);
+  redrawAlignPins();
+  document.getElementById('alignModal').classList.add('open');
+}
+
+function closeAlign() {
+  document.getElementById('alignModal').classList.remove('open');
+  align = null;
+}
+
+function setAlignZoom(z) {
+  if (!align) return;
+  align.zoom = z;
+  ['alignOldScroll', 'alignNewScroll'].forEach(function(id) {
+    document.querySelector('#' + id + ' .align-stage').style.width = (z * 100) + '%';
+  });
+  document.querySelectorAll('.align-zoom').forEach(function(b) {
+    b.classList.toggle('active', Number(b.getAttribute('data-z')) === z);
+  });
+}
+
+function alignClick(ev, side) {
+  if (!align) return;
+  var img = document.getElementById(side === 'old' ? 'alignOldImg' : 'alignNewImg');
+  var r = img.getBoundingClientRect();
+  var x = (ev.clientX - r.left) / r.width;
+  var y = (ev.clientY - r.top) / r.height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  var mine = side === 'old' ? align.oldPins : align.newPins;
+  var other = side === 'old' ? align.newPins : align.oldPins;
+  var pt = { x: x, y: y };
+  // A side may lead the other by one pin; clicking it again moves that pin.
+  if (mine.length > other.length) mine[mine.length - 1] = pt;
+  else mine.push(pt);
+  align.lastSide = side;
+  redrawAlignPins();
+}
+
+function undoAlignPin() {
+  if (!align) return;
+  var o = align.oldPins, n = align.newPins;
+  if (o.length > n.length) o.pop();
+  else if (n.length > o.length) n.pop();
+  else if (o.length) { (align.lastSide === 'old' ? o : n).pop(); }
+  redrawAlignPins();
+}
+
+function clearAlignPins() {
+  if (!align) return;
+  align.oldPins = [];
+  align.newPins = [];
+  redrawAlignPins();
+}
+
+function pinHtml(p, label, cls) {
+  return '<div class="align-pin' + (cls ? ' ' + cls : '') + '" style="left:' + (p.x * 100) + '%;top:' + (p.y * 100) + '%">' + label + '</div>';
+}
+
+function redrawAlignPins() {
+  var o = align.oldPins, n = align.newPins;
+  var pairs = Math.min(o.length, n.length);
+  document.getElementById('alignOldPins').innerHTML = o.map(function(p, i) { return pinHtml(p, i + 1, i >= pairs ? 'pending' : ''); }).join('');
+  document.getElementById('alignNewPins').innerHTML = n.map(function(p, i) { return pinHtml(p, i + 1, i >= pairs ? 'pending' : ''); }).join('');
+  document.getElementById('alignOldCount').textContent = o.length ? '(' + o.length + ' pin' + (o.length === 1 ? '' : 's') + ')' : '';
+  document.getElementById('alignNewCount').textContent = n.length ? '(' + n.length + ' pin' + (n.length === 1 ? '' : 's') + ')' : '';
+  document.getElementById('alignUndoBtn').disabled = !(o.length || n.length);
+  document.getElementById('alignClearBtn').disabled = !(o.length || n.length);
+
+  var status = document.getElementById('alignStatus');
+  status.classList.remove('warn');
+  align.m = null;
+  if (o.length !== n.length) {
+    status.textContent = 'Now click the same spot (#' + Math.max(o.length, n.length) + ') on the ' +
+      (o.length > n.length ? 'new' : 'current') + ' image.';
+  } else if (pairs < 3) {
+    status.textContent = pairs + ' of 3 pairs placed.' + (pairs ? '' : ' Start by clicking a landmark on either image.');
+  } else {
+    var fit = fitAffine(o.slice(0, pairs), n.slice(0, pairs));
+    if (!fit) {
+      status.textContent = 'These pins are too close to a straight line to work out the alignment. Spread them out across the property.';
+      status.classList.add('warn');
+    } else {
+      align.m = fit.m;
+      if (pairs === 3) {
+        status.textContent = '3 pairs placed. Add a 4th pair to check the fit, or preview now.';
+      } else {
+        var pct = fit.rms * 100;
+        status.textContent = pairs + ' pairs placed. The pins agree to within about ' + pct.toFixed(1) + '% of the image size' +
+          (pct > 2 ? ' — that is loose; check for a mismatched pair (Undo) before previewing.' : '.');
+        if (pct > 2) status.classList.add('warn');
+      }
+    }
+  }
+  document.getElementById('alignPreviewBtn').disabled = !align.m;
+}
+
+// Least-squares affine fit from src to dst points (each {x, y}).
+// Returns { m: [a, b, c, d, e, f], rms } or null when the points are degenerate.
+function fitAffine(src, dst) {
+  // Normal equations: (AᵀA) p = Aᵀu with rows [x, y, 1]
+  var S = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], bu = [0, 0, 0], bv = [0, 0, 0];
+  for (var i = 0; i < src.length; i++) {
+    var row = [src[i].x, src[i].y, 1];
+    for (var r = 0; r < 3; r++) {
+      for (var c = 0; c < 3; c++) S[r][c] += row[r] * row[c];
+      bu[r] += row[r] * dst[i].x;
+      bv[r] += row[r] * dst[i].y;
+    }
+  }
+  function det3(M) {
+    return M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) -
+           M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0]) +
+           M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]);
+  }
+  var D = det3(S);
+  // For 3 pins D = (2 * triangle area)^2; reject near-collinear layouts
+  // (roughly anything thinner than a 0.1 x 0.1 triangle of the image).
+  if (!(Math.abs(D) > 1e-4)) return null;
+  function solve(b) {
+    return [0, 1, 2].map(function(k) {
+      var M = S.map(function(row, r) { return row.map(function(v, c) { return c === k ? b[r] : v; }); });
+      return det3(M) / D;
+    });
+  }
+  var pu = solve(bu), pv = solve(bv);
+  var m = [pu[0], pu[1], pu[2], pv[0], pv[1], pv[2]];
+  var se = 0;
+  for (var j = 0; j < src.length; j++) {
+    var q = applyAffine(m, src[j]);
+    se += Math.pow(q.x - dst[j].x, 2) + Math.pow(q.y - dst[j].y, 2);
+  }
+  return { m: m, rms: Math.sqrt(se / src.length) };
+}
+
+function applyAffine(m, p) {
+  return { x: m[0] * p.x + m[1] * p.y + m[2], y: m[3] * p.x + m[4] * p.y + m[5] };
+}
+
+function inUnit(p) {
+  return p.x >= -0.002 && p.x <= 1.002 && p.y >= -0.002 && p.y <= 1.002;
+}
+
+function alignEntryTitle(e) {
+  if (window.PRACTICE_FIELDS && window.PRACTICE_FIELDS[e.type] && window.practiceTitle) return window.practiceTitle(e);
+  if (e.type === 'General') return e['f-name'] || e.name || 'General Entry';
+  if (e.type === 'Harvest') return (e['hv-species'] || 'Harvest') + (e['hv-sex'] ? ' — ' + e['hv-sex'] : '');
+  if (e.type === 'Sighting') return (e['si-count'] ? e['si-count'] + ' ' : '') + (e['si-species'] || 'Sighting');
+  if (e.type === 'Predator Control') return e['pc-species'] || 'Predator Control';
+  if (e.type === 'Maintenance') return e['ma-item'] || 'Maintenance';
+  return e.type || 'Entry';
+}
+
+function showAlignPreview() {
+  if (!align || !align.m) return;
+  var m = align.m, placed = align.placed;
+  var recent = placed.log.slice().sort(function(a, b) {
+    return (b.datetime || '').localeCompare(a.datetime || '');
+  }).slice(0, ALIGN_PREVIEW_MAX);
+
+  var before = '', after = '', legend = '';
+  recent.forEach(function(e, i) {
+    var n = i + 1;
+    var q = applyAffine(m, e.loc);
+    var inside = inUnit(q);
+    before += pinHtml(e.loc, n, '');
+    if (inside) after += pinHtml(q, n, 'after');
+    legend += '<li>' + escHtml(alignEntryTitle(e)) + ' <span class="muted">&middot; ' + escHtml(fmtDate(e.datetime)) +
+      (e.poiName ? ' &middot; ' + escHtml(e.poiName) : '') + '</span>' +
+      (inside ? '' : ' <span class="muted">(outside the new image &mdash; stays on the current one)</span>') + '</li>';
+  });
+  document.getElementById('alignBeforePins').innerHTML = before;
+  document.getElementById('alignAfterPins').innerHTML = after;
+  document.getElementById('alignLegend').innerHTML = legend ||
+    '<li class="muted">No Activity Log entries are placed on the current image (only assets, points of interest or routes).</li>';
+
+  // What the accept will do, counted the same way the store applies it
+  var moved = 0, kept = 0;
+  placed.log.concat(placed.assets, placed.pois).forEach(function(o) {
+    if (inUnit(applyAffine(m, o.loc))) moved++; else kept++;
+  });
+  placed.routes.forEach(function(r) {
+    if ((r.points || []).every(function(p) { return inUnit(applyAffine(m, p)); })) moved++; else kept++;
+  });
+  var parts = [];
+  if (placed.log.length) parts.push(placed.log.length + ' log ' + (placed.log.length === 1 ? 'entry' : 'entries'));
+  if (placed.assets.length) parts.push(placed.assets.length + ' asset' + (placed.assets.length === 1 ? '' : 's'));
+  if (placed.pois.length) parts.push(placed.pois.length + ' point' + (placed.pois.length === 1 ? '' : 's') + ' of interest');
+  if (placed.routes.length) parts.push(placed.routes.length + ' route' + (placed.routes.length === 1 ? '' : 's'));
+  var sum = document.getElementById('alignSummary');
+  sum.classList.toggle('warn', kept > 0);
+  sum.textContent = 'Showing the ' + recent.length + ' most recent of ' + parts.join(', ') + ' on the current image. ' +
+    'Accepting moves ' + moved + ' of them onto the new image' +
+    (kept ? '; ' + kept + (kept === 1 ? ' falls outside it and stays' : ' fall outside it and stay') +
+      ' on the current image (still viewable there).' : '.');
+
+  document.getElementById('alignPinStep').style.display = 'none';
+  document.getElementById('alignPreviewStep').style.display = '';
+}
+
+function backToAlignPins() {
+  document.getElementById('alignPreviewStep').style.display = 'none';
+  document.getElementById('alignPinStep').style.display = '';
+}
+
+async function acceptAlign() {
+  if (!align || !align.m) return;
+  var btn = document.getElementById('alignAcceptBtn');
+  btn.disabled = true;
+  try {
+    var res = await postPropertyImage(align.upload, { fromId: align.fromId, m: align.m });
+    closeAlign();
+    var mv = res && res.moved;
+    if (mv) {
+      appDialog('New property image saved. ' + mv.moved + ' location' + (mv.moved === 1 ? '' : 's') + ' moved onto it' +
+        (mv.kept ? '; ' + mv.kept + ' stayed on the previous image.' : '.'));
+    }
+  } catch (err) {
+    appDialog('Upload failed: ' + err.message);
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 // thumb src with fallback for property images uploaded before thumbnails existed
