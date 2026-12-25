@@ -134,18 +134,28 @@ async function loadYears() {
 }
 
 async function createReport() {
-  const year = document.getElementById('newYear').value;
-  if (!year) return appDialog('Enter a year');
+  const year = document.getElementById('newYear').value.trim();
+  if (!/^20\d\d$/.test(year)) return appDialog('Enter a four-digit year, for example ' + new Date().getFullYear() + '.');
+  const dataRes = await fetch('/api/data');
+  if (!dataRes.ok) return appDialog('Your data could not be loaded, so no report was created. Reload the page and try again.');
+  const data = await dataRes.json();
+  // A report for that year already exists: open it. Creating it again would
+  // replace everything in it with the plan's defaults.
+  if (data.reports && data.reports[year]) {
+    await appDialog('Opening it instead of starting over.', 'A ' + year + ' report already exists');
+    window.location.href = `/report/${encodeURIComponent(year)}`;
+    return;
+  }
   // Seed the report from the plan's activities and qualifying practices
-  const data = await (await fetch('/api/data')).json();
   const reportData = JSON.parse(JSON.stringify(data.activities));
   reportData.qualifyingActivities = JSON.parse(JSON.stringify(data.plan.qualifyingActivities));
   reportData.association = JSON.parse(JSON.stringify(data.plan.association));
-  await fetch(`/api/reports/${year}`, {
+  const saveRes = await fetch(`/api/reports/${year}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(reportData)
   });
+  if (!saveRes.ok) return appDialog('The report could not be created. Try again.');
   window.location.href = `/report/${encodeURIComponent(year)}`;
 }
 

@@ -282,7 +282,8 @@ async function updateFromLog() {
     'Supplemental Shelter': ['qualifyingActivities.supplementalShelter', 'Part II: Supplemental shelter'],
     'Census': ['qualifyingActivities.censusCountsPopulation', 'Part II: Census counts']
   };
-  // Part IV paths use the same data-path strings as the rendered form (prefix is '')
+  // Part IV paths use the same data-path strings as the rendered form (no prefix:
+  // a report keeps Part IV at its top level, e.g. reportData.census.harvestData)
   var PC_SPECIES = {
     'Coyote': 'coyotes', 'Feral Hog': 'feralHogs', 'Raccoon': 'raccoon', 'Striped Skunk': 'skunk',
     'Bobcat': 'bobcat', 'Mountain Lion': 'mountainLion', 'Rat Snake': 'ratSnakes', 'Bull Snake': 'ratSnakes',
@@ -297,7 +298,7 @@ async function updateFromLog() {
     'Incidental Observation': 'incidentalObservations', 'Camera Survey': 'miscCameras', 'Harvest Data': 'harvestData'
   };
 
-  // Part VIII data-path segment for each practice (under reportData[''])
+  // Part IV data-path segment for each practice
   var PRACTICE_KEY = {
     'Habitat Control': 'habitatControl', 'Erosion Control': 'erosionControl',
     'Supplemental Water': 'supplementalWater', 'Supplemental Food': 'supplementalFood',
@@ -346,7 +347,7 @@ async function updateFromLog() {
 
   var pcTally = {}; // predator species -> number removed
   var hvTally = {}; // harvested species -> count
-  var practiceTally = {}; // '.practice.infoField' -> { kind, items:{label:total}, acres }
+  var practiceTally = {}; // 'practice.infoField' -> { kind, items:{label:total}, acres }
 
   function tallyPractice(e) {
     var spec = PRACTICE_DETAIL[e.type];
@@ -354,10 +355,10 @@ async function updateFromLog() {
     var opt = spec.map[e[spec.method]];
     if (!opt) return; // method not recognized — Part II box already ticked
     var key = PRACTICE_KEY[e.type];
-    check('.' + key + '.' + opt.box, 'Part VIII: ' + opt.label);
+    check(key + '.' + opt.box, 'Part IV: ' + opt.label);
     var kind = opt.kind || spec.kind;
     var qtyField = opt.qty || spec.qty;
-    var infoPath = '.' + key + '.' + opt.info;
+    var infoPath = key + '.' + opt.info;
     var t = practiceTally[infoPath] || (practiceTally[infoPath] = { kind: kind, items: {}, acres: 0 });
     if (kind === 'count') {
       t.items[opt.label] = (t.items[opt.label] || 0) + (parseInt(e[qtyField], 10) || 1);
@@ -385,26 +386,26 @@ async function updateFromLog() {
     if (e.type === 'Predator Control') {
       check(QUAL['Predator Control'][0], QUAL['Predator Control'][1]);
       var sp = e['pc-species'];
-      if (PC_SPECIES[sp]) check('.predatorControl.' + PC_SPECIES[sp], 'Predator control: ' + sp);
+      if (PC_SPECIES[sp]) check('predatorControl.' + PC_SPECIES[sp], 'Predator control: ' + sp);
       var m = e['pc-method'];
-      if (m === 'Trap') check(PC_BIRDS[sp] ? '.predatorControl.birdTrapping' : '.predatorControl.mammalTrapping', 'Predator method: trapping');
-      else if (m === 'Shooting') check(PC_BIRDS[sp] ? '.predatorControl.birdShooting' : '.predatorControl.mammalShooting', 'Predator method: shooting');
-      else if (m === 'M-44') check('.predatorControl.mammalM44', 'Predator method: M-44');
-      else if (m === 'Poison collar (1080)') check('.predatorControl.mammalPoison', 'Predator method: 1080 collar');
+      if (m === 'Trap') check(PC_BIRDS[sp] ? 'predatorControl.birdTrapping' : 'predatorControl.mammalTrapping', 'Predator method: trapping');
+      else if (m === 'Shooting') check(PC_BIRDS[sp] ? 'predatorControl.birdShooting' : 'predatorControl.mammalShooting', 'Predator method: shooting');
+      else if (m === 'M-44') check('predatorControl.mammalM44', 'Predator method: M-44');
+      else if (m === 'Poison collar (1080)') check('predatorControl.mammalPoison', 'Predator method: 1080 collar');
       if (sp) pcTally[sp] = (pcTally[sp] || 0) + (parseInt(e['pc-count'], 10) || 1);
     }
     if (e.type === 'Census') {
       check(QUAL['Census'][0], QUAL['Census'][1]);
       var ct = CE_TYPES[e['ce-surveyType']];
-      if (ct) check('.census.' + ct, 'Census technique: ' + e['ce-surveyType']);
+      if (ct) check('census.' + ct, 'Census technique: ' + e['ce-surveyType']);
     }
     if (e.type === 'Harvest') {
       check(QUAL['Census'][0], QUAL['Census'][1]);
-      check('.census.harvestData', 'Census technique: harvest data');
+      check('census.harvestData', 'Census technique: harvest data');
       var hsp = e['hv-species'] || 'Unknown';
       hvTally[hsp] = (hvTally[hsp] || 0) + 1;
-      if (/Deer|Pronghorn|Nilgai|Aoudad|Blackbuck|Hog/.test(hsp)) check('.census.harvestDeer', 'Harvest records: deer/exotics');
-      if (/Turkey|Dove|Bobwhite|Quail|Mallard|Goose|Crane|Waterfowl/.test(hsp)) check('.census.harvestGameBirds', 'Harvest records: game birds');
+      if (/Deer|Pronghorn|Nilgai|Aoudad|Blackbuck|Hog/.test(hsp)) check('census.harvestDeer', 'Harvest records: deer/exotics');
+      if (/Turkey|Dove|Bobwhite|Quail|Mallard|Goose|Crane|Waterfowl/.test(hsp)) check('census.harvestGameBirds', 'Harvest records: game birds');
     }
   });
 
@@ -422,12 +423,12 @@ async function updateFromLog() {
     }
   }
   if (Object.keys(pcTally).length) {
-    upsertAutoLine('.predatorControl.additionalInfo',
+    upsertAutoLine('predatorControl.additionalInfo',
       'From ' + year + ' Activity Log: removed ' + tallyLine(pcTally) + '.',
       'Predator control summary');
   }
   if (Object.keys(hvTally).length) {
-    upsertAutoLine('.census.harvestInfo',
+    upsertAutoLine('census.harvestInfo',
       'From ' + year + ' Activity Log: harvested ' + tallyLine(hvTally) + '.',
       'Harvest summary');
   }
@@ -441,7 +442,7 @@ async function updateFromLog() {
     });
     var line = 'From ' + year + ' Activity Log: ' + parts.join(', ') +
       (t.kind === 'acres' && t.acres ? ' (' + Math.round(t.acres * 10) / 10 + ' ac)' : '') + '.';
-    upsertAutoLine(infoPath, line, 'Practice summary: ' + infoPath.split('.').slice(1).join(' / '));
+    upsertAutoLine(infoPath, line, 'Practice summary: ' + infoPath.split('.').join(' / '));
   });
 
   populateForm(reportData);
