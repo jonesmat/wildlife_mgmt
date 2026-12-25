@@ -132,6 +132,7 @@
 .form-row .form-group { flex: 1; min-width: 140px; }
 
 .entry-actions { display: flex; gap: 8px; margin-top: 14px; justify-content: flex-end; }
+.form-error { margin-top: 14px; padding: 9px 12px; border-radius: 6px; background: #fdecec; border: 1px solid #e3a5a5; color: #8b1a1a; font-size: 0.88rem; line-height: 1.45; }
 .btn-danger { background: #fde8e8; color: #8b1a1a; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-size: 0.85rem; font-weight: 600; }
 .btn-danger:hover { background: #f5c8c8; }
 
@@ -227,12 +228,12 @@
 <header>
   <h1 id="pageTitle">Activity Log</h1>
   <div class="header-actions">
-    <button class="btn btn-white" onclick="showNewForm()">+ New Entry</button>
+    <button class="btn btn-white" onclick="requestNewEntry()">+ New Entry</button>
     <a href="/" class="btn btn-white">Home</a>
   </div>
 </header>
 
-<button class="fab" onclick="showNewForm()" aria-label="Add activity" title="Add activity">+</button>
+<button class="fab" onclick="requestNewEntry()" aria-label="Add activity" title="Add activity">+</button>
 
 <div class="layout">
   <nav class="sidebar sidebar-filters" id="sidebar">
@@ -747,10 +748,11 @@
         </div>
       </div>
 
+      <div class="form-error" id="formError" role="alert" style="display:none"></div>
       <div class="entry-actions">
         <button class="btn btn-danger" id="deleteBtn" style="display:none;margin-right:auto" onclick="deleteEntry()">Delete</button>
-        <button class="btn btn-secondary" onclick="cancelForm()">Cancel</button>
-        <button class="btn btn-primary" onclick="saveEntry()">Save Entry</button>
+        <button class="btn btn-secondary" onclick="requestCancelForm()">Cancel</button>
+        <button class="btn btn-primary" id="saveEntryBtn" onclick="saveEntry()">Save Entry</button>
       </div>
     </div>
 
@@ -1066,13 +1068,14 @@ function renderList() {
   // Stats
   var statCounts = {};
   entries.forEach(function(e) { statCounts[e.type] = (statCounts[e.type] || 0) + 1; });
-  var statsHtml = '<strong>' + entries.length + ' entries</strong>';
+  var statsHtml = '<strong>' + entries.length + (entries.length === 1 ? ' entry' : ' entries') + '</strong>';
   Object.keys(statCounts).sort().forEach(function(t) {
     statsHtml += '<br>' + t + ': ' + statCounts[t];
   });
   document.getElementById('statsPanel').innerHTML = statsHtml;
 
   var list = document.getElementById('logList');
+  parkFormForRender();
   if (!entries.length) {
     list.innerHTML = '<div class="log-empty">No entries found.</div>';
     document.getElementById('listCountLabel').textContent = '';
@@ -1109,6 +1112,7 @@ function renderList() {
     '</div>';
   }
   list.innerHTML = html;
+  returnFormToCard();
 }
 
 function renderCard(e) {
@@ -1249,7 +1253,7 @@ function renderDetail(e) {
 
   return '<div style="margin-top:10px">' + rows + locDetailHtml(e) + photosHtml + '</div>' +
     '<div class="entry-actions">' +
-      '<button class="btn btn-secondary btn-sm" onclick="editEntry(\'' + sanFn(e.id) + '\');event.stopPropagation()">Edit</button>' +
+      '<button class="btn btn-secondary btn-sm" onclick="requestEditEntry(\'' + sanFn(e.id) + '\');event.stopPropagation()">Edit</button>' +
     '</div>';
 }
 
@@ -1272,6 +1276,108 @@ function toggleCard(id) {
 // ── New / Edit form ──
 var hiddenCardId = null; // card hidden while its entry is edited in place
 var originalPhotos = []; // photos the entry had when editing began (for cleanup on save)
+
+// ── Unsaved-entry guard ──
+// formDirty: the open form holds something the user entered and hasn't saved.
+// Set by real input (programmatic prefills don't fire events), cleared when
+// the form is reset, saved or cancelled.
+var formDirty = false;
+var savingEntry = false;
+
+function formIsOpen() {
+  var f = document.getElementById('newEntrySection');
+  return !!f && f.style.display === 'block';
+}
+
+function hasUnsavedEntry() { return formDirty && formIsOpen(); }
+
+// Resolves true when there is nothing to lose, or the user chose to lose it.
+function confirmDiscardEntry() {
+  if (!hasUnsavedEntry()) return Promise.resolve(true);
+  var editing = !!document.getElementById('editingId').value;
+  return appConfirm(
+    editing ? 'The changes you made to this entry haven\'t been saved.' : 'This entry hasn\'t been saved yet.',
+    editing ? 'Discard your changes?' : 'Discard this entry?',
+    'Discard');
+}
+
+// Photos uploaded for the open form that never made it onto a saved entry.
+function discardSessionPhotos() {
+  pendingPhotos.forEach(function(p) {
+    if (p.uploaded && p.isNew) deletePhotoFile(p.filename);
+  });
+  pendingPhotos = [];
+}
+
+function showFormError(msg, focusId) {
+  var el = document.getElementById('formError');
+  el.textContent = msg || '';
+  el.style.display = msg ? '' : 'none';
+  var f = msg && focusId && document.getElementById(focusId);
+  if (f && f.offsetParent !== null && f.focus) f.focus();
+}
+
+// Buttons and links the user presses go through these; the plain
+// showNewForm / editEntry / cancelForm below don't ask.
+async function requestNewEntry() {
+  if (await confirmDiscardEntry()) showNewForm();
+}
+async function requestEditEntry(id) {
+  if (await confirmDiscardEntry()) editEntry(id);
+}
+async function requestCancelForm() {
+  if (await confirmDiscardEntry()) cancelForm();
+}
+
+(function() {
+  var sec = document.getElementById('newEntrySection');
+  function onEdit(ev) {
+    showFormError('');
+    var id = ev.target && ev.target.id;
+    // Picking a type or date alone isn't worth a "discard?" prompt
+    if (id === 'fType' || id === 'fDatetime') return;
+    formDirty = true;
+  }
+  sec.addEventListener('input', onEdit);
+  sec.addEventListener('change', onEdit);
+
+  // Leaving the page: ask first (soft navigation), or let the browser ask
+  // (reload, closing the tab, a sync-triggered reload).
+  if (window.spaSetLeaveGuard) {
+    spaSetLeaveGuard(function() {
+      if (!hasUnsavedEntry()) return true;
+      return confirmDiscardEntry().then(function(ok) {
+        if (ok) { discardSessionPhotos(); formDirty = false; }
+        return ok;
+      });
+    });
+  }
+  if (window.spaListen) {
+    spaListen(window, 'beforeunload', function(ev) {
+      if (!hasUnsavedEntry()) return;
+      ev.preventDefault();
+      ev.returnValue = '';
+    });
+  }
+})();
+
+// The form for an entry being edited in place sits inside #logList, which
+// renderList() rebuilds with innerHTML. Park it above the list while that
+// happens, then put it back by its card — otherwise searching, filtering or
+// "Show more" during an edit destroys the form (and the edit with it).
+function parkFormForRender() {
+  var form = document.getElementById('newEntrySection');
+  if (!document.getElementById('logList').contains(form)) return;
+  var home = document.getElementById('listControls');
+  home.parentNode.insertBefore(form, home);
+}
+function returnFormToCard() {
+  if (!hiddenCardId) return;
+  var card = document.getElementById('card-' + hiddenCardId);
+  if (!card) return; // filtered out of view: the form stays open above the list
+  card.style.display = 'none';
+  card.parentNode.insertBefore(document.getElementById('newEntrySection'), card.nextSibling);
+}
 
 function deletePhotoFile(filename) {
   // Server removes the file and its thumbnail
@@ -1375,15 +1481,19 @@ function editEntry(id) {
 
 function cancelForm() {
   // Remove photos uploaded this session — they never made it onto an entry
-  pendingPhotos.forEach(function(p) {
-    if (p.uploaded && p.isNew) deletePhotoFile(p.filename);
-  });
-  pendingPhotos = [];
+  discardSessionPhotos();
+  formDirty = false;
+  showFormError('');
   document.getElementById('newEntrySection').style.display = 'none';
   restoreFormHome();
 }
 
 function resetForm() {
+  // Whatever was in the form is being replaced: drop photos uploaded for it
+  // that were never saved onto an entry, and start clean.
+  discardSessionPhotos();
+  formDirty = false;
+  showFormError('');
   document.getElementById('fDatetime').value = nowDatetimeLocal();
   document.getElementById('fType').value = 'General';
   switchType();
@@ -1991,6 +2101,7 @@ function restoreFormState(state, newRouteId) {
   updateLocUI();
   updateMoonUI();
   if (newRouteId) document.getElementById('ce-routeId').value = newRouteId;
+  formDirty = true; // an in-progress entry came back with us — still unsaved
   scrollToForm();
 }
 
@@ -2003,11 +2114,13 @@ function ageIt(prefix) {
   var sex = prefix === 'hv' ? document.getElementById('hv-sex').value : '';
   if (sex === 'Male') q += '&sex=buck';
   if (sex === 'Female') q += '&sex=doe';
+  formDirty = false; // stashed above and restored on return — nothing to warn about
   spaGo('/aging?' + q);
 }
 
 function createRouteFromCensus() {
   localStorage.setItem('censusFormState', JSON.stringify(captureFormState()));
+  formDirty = false; // stashed above and restored on return — nothing to warn about
   location.href = '/settings?createRoute=1';
 }
 
@@ -2159,6 +2272,7 @@ function locMapClick(ev) {
 function saveLoc() {
   pendingLoc = modalLoc;
   pendingPoiId = null; // a hand-picked spot replaces any point of interest
+  formDirty = true;
   closeLocPicker();
   updateLocUI();
 }
@@ -2203,6 +2317,7 @@ function closeLocPicker() {
 function clearLoc() {
   pendingLoc = null;
   pendingPoiId = null;
+  formDirty = true;
   updateLocUI();
 }
 
@@ -2319,7 +2434,37 @@ function getTypeFields(type) {
   return map[type] || [];
 }
 
+// What must be filled in before an entry of each type is worth saving: at
+// least one of the listed fields. Types not listed just need *something* —
+// any field, a photo or a map location.
+var ENTRY_REQUIRED = {
+  'Harvest':  { anyOf: ['hv-species'], focus: 'hv-speciesSelect', msg: 'Choose the species that was harvested.' },
+  'Sighting': { anyOf: ['si-species'], focus: 'si-speciesSelect', msg: 'Choose the species you saw.' },
+  'Rainfall': { anyOf: ['rf-inches'], focus: 'rf-inches', msg: 'Enter the rainfall amount in inches.' },
+  'Purchase': { anyOf: ['pu-item'], focus: 'pu-item', msg: 'Enter what was purchased.' },
+  'Census':   { anyOf: ['ce-total', 'ce-bucks', 'ce-does', 'ce-fawns', 'ce-unknown', 'ce-notes'], focus: 'ce-total',
+                msg: 'Enter what was counted (or a note) for this census.' }
+};
+
+// Returns { msg, focus } describing why the entry can't be saved, or null.
+function entryProblem(entry, type, pickedDate) {
+  if (!pickedDate) return { msg: 'Choose a date for this entry.', focus: 'fDatetime' };
+  if (pendingPhotos.some(function(p) { return !p.uploaded && !p.error; })) {
+    return { msg: 'A photo is still being added — give it a moment, then save again.' };
+  }
+  function filled(f) { return String(entry[f] == null ? '' : entry[f]).trim() !== ''; }
+  var rule = ENTRY_REQUIRED[type];
+  if (rule) return rule.anyOf.some(filled) ? null : { msg: rule.msg, focus: rule.focus };
+  var fields = (type === 'General') ? ['f-name', 'f-description'] : getTypeFields(type);
+  if (fields.some(filled) || entry.photos.length || entry.loc) return null;
+  return {
+    msg: 'This entry is empty — add at least one detail, a photo or a location before saving.',
+    focus: (type === 'General') ? 'f-name' : fields[0]
+  };
+}
+
 async function saveEntry() {
+  if (savingEntry) return; // a second tap while the first save is in flight
   var type = document.getElementById('fType').value;
   // Editing with an unchanged date keeps the original timestamp so the
   // entry doesn't move in the timeline; a changed date gets a fresh time
@@ -2371,32 +2516,56 @@ async function saveEntry() {
     }
   }
 
+  var problem = entryProblem(entry, type, pickedDate);
+  if (problem) { showFormError(problem.msg, problem.focus); return; }
+  showFormError('');
+
   var editingId = document.getElementById('editingId').value;
-  if (editingId) {
-    entry.id = editingId;
-    await fetch('/api/log/' + editingId, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(entry)
-    });
-    var idx = allEntries.findIndex(function(x) { return x.id === editingId; });
-    if (idx !== -1) allEntries[idx] = entry;
-    // Clean up files for photos removed from this entry during the edit
-    originalPhotos.forEach(function(f) {
-      if (entry.photos.indexOf(f) === -1) deletePhotoFile(f);
-    });
-  } else {
-    // Milestones only fire for brand-new entries, computed against the
-    // log as it stood before this one
-    var milestoneMsgs = checkMilestones(allEntries, entry);
-    var res = await (await fetch('/api/log', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(entry)
-    })).json();
-    entry.id = res.id;
-    allEntries.unshift(entry);
-    showToasts(milestoneMsgs);
+  var saveBtn = document.getElementById('saveEntryBtn');
+  savingEntry = true;
+  saveBtn.disabled = true;
+  try {
+    // The local API never rejects — a failed write comes back as a non-OK
+    // response, so check it; otherwise the entry would show in the list and
+    // be gone after a reload.
+    if (editingId) {
+      entry.id = editingId;
+      var putResp = await fetch('/api/log/' + editingId, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(entry)
+      });
+      if (!putResp.ok) throw new Error('HTTP ' + putResp.status);
+      var idx = allEntries.findIndex(function(x) { return x.id === editingId; });
+      if (idx !== -1) allEntries[idx] = entry;
+      // Clean up files for photos removed from this entry during the edit
+      originalPhotos.forEach(function(f) {
+        if (entry.photos.indexOf(f) === -1) deletePhotoFile(f);
+      });
+    } else {
+      // Milestones only fire for brand-new entries, computed against the
+      // log as it stood before this one
+      var milestoneMsgs = checkMilestones(allEntries, entry);
+      var postResp = await fetch('/api/log', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(entry)
+      });
+      var res = postResp.ok ? await postResp.json() : null;
+      if (!res || !res.id) throw new Error('HTTP ' + postResp.status);
+      entry.id = res.id;
+      allEntries.unshift(entry);
+      showToasts(milestoneMsgs);
+    }
+  } catch (err) {
+    console.error('Saving the entry failed:', err);
+    showFormError('This entry could not be saved, so nothing was changed. Try again — if it keeps failing, ' +
+      'the browser may be out of storage space.');
+    return; // keep the form open with everything the user typed
+  } finally {
+    savingEntry = false;
+    saveBtn.disabled = false;
   }
   pendingPhotos = [];
+  formDirty = false;
   document.getElementById('newEntrySection').style.display = 'none';
   restoreFormHome();
   renderList();
@@ -2406,7 +2575,11 @@ async function deleteEntry() {
   var id = document.getElementById('editingId').value;
   if (!id) return;
   if (!(await appConfirm('This permanently removes the entry and its photos.', 'Delete this entry?'))) return;
-  await fetch('/api/log/' + id, { method: 'DELETE' });
+  var delResp = await fetch('/api/log/' + id, { method: 'DELETE' });
+  if (!delResp.ok) {
+    showFormError('This entry could not be deleted. Try again.');
+    return;
+  }
   allEntries = allEntries.filter(function(x) { return x.id !== id; });
   // The server removed the entry's saved photos; also clean up any photo
   // uploaded during this edit session that was never saved onto the entry
@@ -2414,6 +2587,7 @@ async function deleteEntry() {
     if (p.uploaded && p.isNew) deletePhotoFile(p.filename);
   });
   pendingPhotos = [];
+  formDirty = false;
   document.getElementById('newEntrySection').style.display = 'none';
   restoreFormHome();
   renderList();
@@ -2430,6 +2604,7 @@ async function handlePhotoFiles(fileList) {
     // Show optimistic preview
     var pending = { dataUrl: dataUrl, filename: file.name, uploaded: false, localUrl: dataUrl };
     pendingPhotos.push(pending);
+    formDirty = true;
     renderFormPhotos();
     // Generate a small thumbnail for lists/cards
     var thumbUrl = await makeScaledDataUrl(dataUrl, 320, 0.72);
@@ -2543,6 +2718,7 @@ async function removeFormPhoto(i) {
   // pre-existing entry photos are deleted on save (the user might cancel)
   if (p && p.uploaded && p.isNew) deletePhotoFile(p.filename);
   pendingPhotos.splice(i, 1);
+  formDirty = true;
   renderFormPhotos();
 }
 

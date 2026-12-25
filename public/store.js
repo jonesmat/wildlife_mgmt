@@ -41,6 +41,10 @@
           resolve(result && result.result !== undefined ? result.result : undefined);
         };
         tx.onerror = function() { reject(tx.error); };
+        // A transaction that fails at commit time (e.g. the browser's storage
+        // quota is exceeded) fires only 'abort' — without this the promise
+        // would never settle and every later API call would queue behind it.
+        tx.onabort = function() { reject(tx.error || new Error('Storage transaction aborted')); };
       });
     });
   }
@@ -320,6 +324,29 @@
     return counts;
   }
 
+  // Until the report editor's field paths were fixed, everything edited in
+  // Part IV of an annual report was stored under an empty-string key
+  // (report['']) — while new reports are seeded, and the PDF prints, from the
+  // report's top level. Fold those edits into the top level: any value the
+  // user actually set wins; untouched blanks don't erase what was there.
+  function hoistReportEdits(r) {
+    var stray = r && r[''];
+    if (!stray || typeof stray !== 'object' || Array.isArray(stray)) return;
+    Object.keys(stray).forEach(function(section) {
+      if (section === '__proto__' || section === 'constructor' || section === 'prototype') return;
+      var from = stray[section];
+      if (!from || typeof from !== 'object' || Array.isArray(from)) return;
+      if (!r[section] || typeof r[section] !== 'object' || Array.isArray(r[section])) r[section] = {};
+      Object.keys(from).forEach(function(k) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') return;
+        var v = from[k];
+        var isSet = Array.isArray(v) ? v.length > 0 : (v !== '' && v !== false && v != null);
+        if (isSet) r[section][k] = v;
+      });
+    });
+    delete r[''];
+  }
+
   function migrateData(d) {
     if (!d.log) d.log = [];
     if (!d.propertyImages) d.propertyImages = [];
@@ -333,6 +360,7 @@
     if (!d.reminders) d.reminders = [];
     if (!d.customEvents) d.customEvents = [];
     if (!d.reportsMeta) d.reportsMeta = {};
+    Object.keys(d.reports || {}).forEach(function(y) { hoistReportEdits(d.reports[y]); });
     d.log.forEach(function(e) {
       if (!e) return;
       if (e.type === 'Activity') migrateActivityEntry(e);
@@ -421,6 +449,47 @@
     });
   }
 
+  // After a restore: delete stored files under `prefix` that the restored
+  // backup doesn't contain (same key rule as writeFilesUnder).
+  function removeFilesNotIn(prefix, map) {
+    var keep = {};
+    Object.keys(map || {}).forEach(function(f) { keep[prefix + f.replace(/[\\/]/g, '')] = true; });
+    return fileKeys().then(function(keys) {
+      return Promise.all((keys || []).filter(function(k) { return k.indexOf(prefix) === 0 && !keep[k]; })
+        .map(function(k) { return fileDelete(k); }));
+    });
+  }
+
+  // Why a backup can't be imported, or '' when its structure is sound. Checked
+  // before an import touches anything.
+  function archiveShapeError(archive) {
+    function isObj(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
+    var d = archive.data;
+    if (!isObj(d)) return 'it has no data section.';
+    var lists = ['log', 'propertyImages', 'routes', 'bucks', 'censusCampaigns', 'assets', 'pois', 'reminders', 'customEvents'];
+    for (var i = 0; i < lists.length; i++) {
+      if (d[lists[i]] !== undefined && !Array.isArray(d[lists[i]])) return 'its "' + lists[i] + '" section is not a list.';
+    }
+    var objs = ['plan', 'activities', 'reports', 'reportsMeta', 'settings'];
+    for (var k = 0; k < objs.length; k++) {
+      if (d[objs[k]] !== undefined && !isObj(d[objs[k]])) return 'its "' + objs[k] + '" section is malformed.';
+    }
+    if ((d.log || []).some(function(e) { return !isObj(e); })) return 'its activity log contains an invalid entry.';
+    var files = archive.files;
+    if (files !== undefined && !isObj(files)) return 'its files section is malformed.';
+    var groups = ['photos', 'property-images'];
+    for (var g = 0; g < groups.length; g++) {
+      var m = (files || {})[groups[g]];
+      if (m === undefined) continue;
+      if (!isObj(m)) return 'its ' + groups[g] + ' section is malformed.';
+      var names = Object.keys(m);
+      for (var n = 0; n < names.length; n++) {
+        if (typeof m[names[n]] !== 'string') return 'one of its images is not stored correctly.';
+      }
+    }
+    return '';
+  }
+
   function writeFilesUnder(prefix, map, skipExisting) {
     if (!map) return Promise.resolve();
     var names = Object.keys(map);
@@ -435,6 +504,17 @@
     });
   }
 
+  // Record ids are millisecond timestamps (kept as-is: existing data, deep
+  // links and sync all carry them). Two records created in the same
+  // millisecond used to get the same id; bump until it is free in its list.
+  function newId(list) {
+    var n = Date.now();
+    var taken = {};
+    (list || []).forEach(function(x) { if (x && x.id != null) taken[x.id] = true; });
+    while (taken[String(n)]) n++;
+    return String(n);
+  }
+
   // ── API implementation (mirrors the old server routes) ──
 
   var CAMPAIGN_KEYS = ['year', 'name', 'species', 'surveyType', 'routeId', 'routeMiles',
@@ -447,14 +527,21 @@
     var m;
     var now = new Date().toISOString();
 
-    if (pathname === '/api/data') {
-      if (method === 'GET') return json(data);
-      if (method === 'POST') {
-        body.planUpdatedAt = now;
-        await saveData(body);
-        return json({ ok: true });
-      }
+    // The plan editor saves only its own two sections. POST /api/data used to
+    // replace the whole blob with the request body, so a page holding a copy
+    // loaded earlier (another tab, or before a sync) silently erased log
+    // entries, reports, etc. added since. It is kept as an alias for a plan
+    // save so an older cached plan page can't do that either.
+    if ((pathname === '/api/plan' || pathname === '/api/data') && method === 'POST') {
+      if (!body.plan || typeof body.plan !== 'object') return json({ error: 'plan required' }, 400);
+      data.plan = body.plan;
+      if (body.activities && typeof body.activities === 'object') data.activities = body.activities;
+      data.planUpdatedAt = now;
+      await saveData(data);
+      return json({ ok: true });
     }
+
+    if (pathname === '/api/data' && method === 'GET') return json(data);
 
     if (pathname === '/api/years' && method === 'GET') {
       return json({
@@ -486,7 +573,7 @@
     if (pathname === '/api/log') {
       if (method === 'GET') return json(data.log || []);
       if (method === 'POST') {
-        body.id = String(Date.now());
+        body.id = newId(data.log);
         data.log.push(body);
         await saveData(data);
         return json(body);
@@ -563,7 +650,7 @@
       if (method === 'GET') return json(data.routes);
       if (method === 'POST') {
         var route = {
-          id: String(Date.now()),
+          id: newId(data.routes),
           name: body.name || 'Unnamed Route',
           imageId: body.imageId || null,
           points: body.points || [],
@@ -596,7 +683,7 @@
       if (method === 'GET') return json(data.bucks);
       if (method === 'POST') {
         var buck = {
-          id: String(Date.now()),
+          id: newId(data.bucks),
           name: body.name || 'Unnamed Buck',
           notes: body.notes || '',
           birthYear: body.birthYear || '',
@@ -637,7 +724,7 @@
     if (pathname === '/api/census-campaigns') {
       if (method === 'GET') return json(data.censusCampaigns);
       if (method === 'POST') {
-        var camp = { id: String(Date.now()), createdAt: now, updatedAt: now };
+        var camp = { id: newId(data.censusCampaigns), createdAt: now, updatedAt: now };
         CAMPAIGN_KEYS.forEach(function(k) { if (body[k] !== undefined) camp[k] = body[k]; });
         if (!camp.name) camp.name = (camp.year || '') + ' Census';
         data.censusCampaigns.push(camp);
@@ -671,7 +758,7 @@
       if (method === 'GET') return json(data.assets);
       if (method === 'POST') {
         var asset = {
-          id: String(Date.now()),
+          id: newId(data.assets),
           name: body.name || 'Unnamed Asset',
           category: body.category || 'Other',
           location: body.location || '',
@@ -717,7 +804,7 @@
       if (method === 'GET') return json(data.pois);
       if (method === 'POST') {
         var poi = {
-          id: String(Date.now()),
+          id: newId(data.pois),
           name: body.name || 'Unnamed Point',
           notes: body.notes || '',
           loc: body.loc || null,
@@ -759,7 +846,7 @@
       if (method === 'GET') return json(data.reminders);
       if (method === 'POST') {
         var rem = {
-          id: String(Date.now()),
+          id: newId(data.reminders),
           text: body.text || 'Reminder',
           date: body.date || '',
           assetId: body.assetId || '',
@@ -793,7 +880,7 @@
       if (method === 'GET') return json(data.customEvents);
       if (method === 'POST') {
         var cev = {
-          id: String(Date.now()),
+          id: newId(data.customEvents),
           name: body.name || 'Event',
           date: body.date || '',
           endDate: body.endDate || '',
@@ -907,14 +994,24 @@
       }
       var files = archive.files || {};
       var summary = { log: 0, reports: 0, propertyImages: 0, routes: 0 };
+      var shapeError = archiveShapeError(archive);
+      if (shapeError) return json({ error: 'This backup file is damaged — ' + shapeError + ' Nothing was changed.' }, 400);
 
       if (mode === 'replace') {
-        await clearFilesUnder('/photos/');
-        await clearFilesUnder('/property-images/');
-        var nd = migrateData(archive.data || {});
-        await saveData(nd);
+        // Order matters: everything that can fail happens before anything is
+        // deleted. Prepare the data, write the backup's images, save — and
+        // only then remove the images the backup doesn't have. A bad file or
+        // a full disk part-way through leaves the current data intact.
+        var nd = migrateData(JSON.parse(JSON.stringify(archive.data)));
+        var blank = defaultData();
+        if (!nd.plan || typeof nd.plan !== 'object') nd.plan = blank.plan;
+        if (!nd.activities || typeof nd.activities !== 'object') nd.activities = blank.activities;
+        if (!nd.reports || typeof nd.reports !== 'object') nd.reports = {};
         await writeFilesUnder('/photos/', files.photos, false);
         await writeFilesUnder('/property-images/', files['property-images'], false);
+        await saveData(nd);
+        await removeFilesNotIn('/photos/', files.photos);
+        await removeFilesNotIn('/property-images/', files['property-images']);
         summary.log = (nd.log || []).length;
         summary.reports = Object.keys(nd.reports || {}).length;
         summary.propertyImages = (nd.propertyImages || []).length;
@@ -1093,6 +1190,21 @@
     return String(name == null ? '' : name).replace(/[^A-Za-z0-9._-]/g, '');
   };
 
+  // Every API call is load-the-blob → change it → write it back, with awaits
+  // in between. Run them one at a time, or two overlapping calls both start
+  // from the same copy and the second write silently erases the first.
+  // The Web Locks API extends the same queue across tabs of this app; where
+  // it's missing, calls are still serialized within the page.
+  var apiQueue = Promise.resolve();
+  function serialized(fn) {
+    if (navigator.locks && navigator.locks.request) {
+      return navigator.locks.request('wildlife-mgmt-data', fn);
+    }
+    var run = apiQueue.then(fn, fn);
+    apiQueue = run.then(function() {}, function() {});
+    return run;
+  }
+
   var realFetch = window.fetch.bind(window);
   window.fetch = function(input, init) {
     var url = (typeof input === 'string') ? input : input.url;
@@ -1101,7 +1213,7 @@
     if (a.pathname.indexOf('/api/') === 0 || a.pathname.indexOf('api/') === 0) {
       var pathname = a.pathname.charAt(0) === '/' ? a.pathname : '/' + a.pathname;
       var method = ((init && init.method) || (typeof input !== 'string' && input.method) || 'GET').toUpperCase();
-      return handleApi(method, pathname, init).catch(function(err) {
+      return serialized(function() { return handleApi(method, pathname, init); }).catch(function(err) {
         return json({ error: String(err && err.message || err) }, 500);
       });
     }

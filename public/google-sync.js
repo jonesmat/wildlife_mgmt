@@ -359,8 +359,14 @@
 
   function findRemote() {
     var q = encodeURIComponent("name = '" + SYNC_FILENAME + "'");
-    return drive('/drive/v3/files?spaces=appDataFolder&q=' + q + '&fields=files(id,modifiedTime,size)')
-      .then(function(r) { return r.json(); })
+    // Newest first, so every device settles on the same file if a second one
+    // was ever created. A failed listing must throw: read as "no backup yet",
+    // it would make this device upload a brand-new file next to the real one.
+    return drive('/drive/v3/files?spaces=appDataFolder&orderBy=modifiedTime%20desc&q=' + q + '&fields=files(id,modifiedTime,size)')
+      .then(function(r) {
+        if (!r.ok) throw new Error('Could not check Google Drive (' + r.status + ').');
+        return r.json();
+      })
       .then(function(j) { return (j.files && j.files[0]) || null; });
   }
 
@@ -529,7 +535,13 @@
   var DATA_COLLECTIONS = ['log', 'bucks', 'routes', 'censusCampaigns', 'propertyImages', 'assets', 'pois', 'reminders', 'customEvents'];
   var DATA_SPECIAL = { log: 1, bucks: 1, routes: 1, censusCampaigns: 1, propertyImages: 1, assets: 1, pois: 1, reminders: 1, customEvents: 1, reports: 1, reportsMeta: 1, lastModifiedAt: 1, planUpdatedAt: 1 };
 
-  function mergeArchives(base, localA, remoteA) {
+  //
+  // `prefer` ('local', the default, or 'remote') says which side wins those
+  // conflicts. The conflicts are listed either way, so a caller can first
+  // merge to see whether there are any, ask the user, then merge again with
+  // their choice — keeping every non-conflicting change from both sides.
+  function mergeArchives(base, localA, remoteA, prefer) {
+    var preferRemote = prefer === 'remote';
     var j = JSON.stringify;
     var B = base.data || {};
     var L = (localA && localA.data) || {};
@@ -554,7 +566,7 @@
         return mergeObject(prefix, path, isPlainObject(b) ? b : {}, l, r);
       }
       conflicts.push(prefix + (path ? ' \u2014 \u201c' + path + '\u201d' : ''));
-      return l;
+      return preferRemote ? r : l;
     }
 
     function mergeObject(prefix, path, b, l, r) {
@@ -591,15 +603,24 @@
         var b = bm[id], l = lm[id], r = rm[id];
         if (l && r) {
           if (j(l) === j(r)) out.push(l);
-          else if (!b) { conflicts.push(recLabel(l, kind) + ' added differently on both devices'); out.push(l); }
+          else if (!b) { conflicts.push(recLabel(l, kind) + ' added differently on both devices'); out.push(preferRemote ? r : l); }
           else out.push(mergeObject(recLabel(l, kind), '', b, l, r));
         } else if (l) {
           if (!b) out.push(l); // added locally
-          else if (j(l) !== j(b)) { conflicts.push(recLabel(l, kind) + ' edited here but deleted in the Drive copy'); out.push(l); }
+          else if (j(l) !== j(b)) {
+            // Preferring this device keeps the edit; preferring Drive keeps the delete.
+            conflicts.push(recLabel(l, kind) + ' edited here but deleted in the Drive copy');
+            if (!preferRemote) out.push(l);
+          }
           // unchanged + gone remotely = deleted there; drop
         } else if (r) {
           if (!b) out.push(r); // added remotely
-          else if (j(r) !== j(b)) { conflicts.push(recLabel(r, kind) + ' edited in the Drive copy but deleted here'); out.push(r); }
+          else if (j(r) !== j(b)) {
+            // Preferring Drive keeps the edit; with no choice made yet the
+            // record is kept too, so an unresolved merge never loses it.
+            conflicts.push(recLabel(r, kind) + ' edited in the Drive copy but deleted here');
+            if (preferRemote || !prefer) out.push(r);
+          }
         }
       }
       (L[name] || []).forEach(function(x) { if (x && x.id != null) visit(x.id); });
@@ -618,13 +639,13 @@
       var b = br[y], l = lr[y], r = rr[y];
       var label = 'the ' + y + ' annual report';
       var keep;
-      if (l && r) keep = (j(l) === j(r)) ? l : (!b ? (conflicts.push(label + ' created differently on both devices'), l) : mergeObject(label, '', b, l, r));
+      if (l && r) keep = (j(l) === j(r)) ? l : (!b ? (conflicts.push(label + ' created differently on both devices'), preferRemote ? r : l) : mergeObject(label, '', b, l, r));
       else if (l) {
         if (!b) keep = l;
-        else if (j(l) !== j(b)) { conflicts.push(label + ' edited here but deleted in the Drive copy'); keep = l; }
+        else if (j(l) !== j(b)) { conflicts.push(label + ' edited here but deleted in the Drive copy'); if (!preferRemote) keep = l; }
       } else if (r) {
         if (!b) keep = r;
-        else if (j(r) !== j(b)) { conflicts.push(label + ' edited in the Drive copy but deleted here'); keep = r; }
+        else if (j(r) !== j(b)) { conflicts.push(label + ' edited in the Drive copy but deleted here'); if (preferRemote || !prefer) keep = r; }
       }
       if (keep !== undefined) {
         merged.reports[y] = keep;
@@ -645,6 +666,22 @@
     // Files: union of both sides; a file present in the base but missing
     // from one side was deleted there (file contents are never edited
     // in place, so there are no per-file conflicts)
+    // ...except that a record kept from an edit-vs-delete conflict still
+    // needs its images, which the deleting side removed: anything the merged
+    // data refers to is kept from whichever side still has it.
+    var referenced = { photos: {}, 'property-images': {} };
+    (merged.log || []).forEach(function(e) {
+      ((e && e.photos) || []).forEach(function(f) {
+        referenced.photos[f] = 1;
+        referenced.photos['thumb-' + f] = 1;
+      });
+    });
+    (merged.propertyImages || []).forEach(function(im) {
+      if (im && im.filename) {
+        referenced['property-images'][im.filename] = 1;
+        referenced['property-images']['thumb-' + im.filename] = 1;
+      }
+    });
     function mergeFiles(group) {
       var baseNames = {};
       ((base.fileKeys || {})[group] || []).forEach(function(n) { baseNames[n] = 1; });
@@ -652,10 +689,10 @@
       var rf = ((remoteA || {}).files || {})[group] || {};
       var out = {};
       Object.keys(lf).forEach(function(n) {
-        if (rf[n] !== undefined || !baseNames[n]) out[n] = lf[n];
+        if (rf[n] !== undefined || !baseNames[n] || referenced[group][n]) out[n] = lf[n];
       });
       Object.keys(rf).forEach(function(n) {
-        if (out[n] === undefined && lf[n] === undefined && !baseNames[n]) out[n] = rf[n];
+        if (out[n] === undefined && lf[n] === undefined && (!baseNames[n] || referenced[group][n])) out[n] = rf[n];
       });
       return out;
     }
@@ -674,8 +711,9 @@
 
   // ── Conflict dialog ──
   // Self-contained (dialog.js isn't loaded on every page). Resolves to
-  // 'drive' (replace this device with the Drive copy), 'local' (overwrite
-  // the Drive copy with this device), or null (decide later).
+  // 'drive', 'local', or null (decide later). With a `conflicts` list the
+  // choice says whose version of those clashes wins (the rest is merged);
+  // without one it is the whole Drive copy against the whole device.
   var conflictStyleAdded = false;
   function showConflictDialog(remote, localStamp, diff, conflicts) {
     if (!conflictStyleAdded) {
@@ -737,6 +775,9 @@
         diffHtml += diffGroup('Conflicting edits (same thing changed on both)', shown);
         diffHtml = '<div style="margin-bottom:6px">Everything that could be merged automatically was \u2014 only these clashes need a decision:</div>' + diffHtml;
       }
+      // A list of specific clashes means a three-way merge is possible and
+      // the choice only decides those; otherwise it is copy against copy.
+      var canMerge = !!(conflicts && conflicts.length);
       var overlay = document.createElement('div');
       overlay.className = 'gsync-conflict-overlay';
       overlay.innerHTML =
@@ -750,12 +791,20 @@
             'This device last edited: <strong>' + esc(fmt(localStamp)) + '</strong>' +
           '</div>' +
           '<div class="gsync-conflict-diff"><div class="gc-diff-title">What\u2019s different</div>' + diffHtml + '</div>' +
-          '<p>Choose which version to keep &mdash; the other will be overwritten:</p>' +
+          (canMerge
+            ? '<p>Choose which version wins <strong>for the conflicting edits only</strong> &mdash; ' +
+              'everything else from both copies is kept:</p>'
+            : '<p>Choose which version to keep &mdash; the other will be overwritten:</p>') +
           '<div class="gsync-conflict-actions">' +
-            '<button class="gc-drive">Use the Drive copy' +
-              '<small>Replaces everything on this device with the Google Drive backup.</small></button>' +
-            '<button class="gc-local">Keep this device' +
-              '<small>Overwrites the Google Drive backup with this device\u2019s data.</small></button>' +
+            (canMerge
+              ? '<button class="gc-drive">Use the Drive version of those' +
+                  '<small>Where the two clash, the Google Drive copy wins. All other changes from both are kept.</small></button>' +
+                '<button class="gc-local">Use this device\u2019s version of those' +
+                  '<small>Where the two clash, this device wins. All other changes from both are kept.</small></button>'
+              : '<button class="gc-drive">Use the Drive copy' +
+                  '<small>Replaces everything on this device with the Google Drive backup.</small></button>' +
+                '<button class="gc-local">Keep this device' +
+                  '<small>Overwrites the Google Drive backup with this device\u2019s data.</small></button>') +
             '<button class="gc-later">Decide later' +
               '<small>Do nothing for now. Syncing stays paused until you choose.</small></button>' +
           '</div>' +
@@ -785,14 +834,28 @@
 
   // ── Sync logic ──
 
+  // The local API never rejects: a failed export comes back as a non-OK
+  // response with {error} for a body. That must never be mistaken for the
+  // archive — it would be uploaded over the real backup.
   function localArchive() {
-    return fetch('/api/export').then(function(r) { return r.json(); });
+    return fetch('/api/export').then(function(r) {
+      return r.json().then(function(a) {
+        if (!r.ok || !a || a.format !== 'wildlife-mgmt-export' || !a.data || typeof a.data !== 'object') {
+          throw new Error((a && a.error) || 'Could not read this device\u2019s data.');
+        }
+        return a;
+      });
+    });
   }
 
+  // True only for a device that holds nothing the user created — a fresh
+  // install, or one that was just cleared.
+  var USER_COLLECTIONS = ['log', 'propertyImages', 'bucks', 'routes', 'censusCampaigns', 'assets', 'pois', 'reminders', 'customEvents'];
   function archiveIsEmpty(a) {
     var d = (a && a.data) || {};
-    return !(d.log || []).length && !Object.keys(d.reports || {}).length &&
-      !(d.propertyImages || []).length && !d.planUpdatedAt;
+    if (d.planUpdatedAt || d.calendar || d.rainfallHistory) return false;
+    if (Object.keys(d.reports || {}).length) return false;
+    return !USER_COLLECTIONS.some(function(k) { return (d[k] || []).length; });
   }
 
   function importArchive(archive) {
@@ -806,8 +869,10 @@
   }
 
   function currentLocalStamp() {
-    return fetch('/api/data').then(function(r) { return r.json(); })
-      .then(function(d) { return d.lastModifiedAt || ''; });
+    return fetch('/api/data').then(function(r) {
+      if (!r.ok) throw new Error('Could not read this device\u2019s data.');
+      return r.json();
+    }).then(function(d) { return d.lastModifiedAt || ''; });
   }
 
   var syncing = false;
@@ -884,17 +949,31 @@
       }
       if (remoteChanged && localChanged) {
         return withLocalArchive(function(a) {
-          // Never been synced on this device + empty local = plain first download.
-          if (!m.lastSyncAt && archiveIsEmpty(a)) return doDownload();
-          function askUser(remoteArchive, conflicts) {
+          // An empty device has nothing to merge or lose: a first sync, or one
+          // that was cleared. Plain download.
+          if (archiveIsEmpty(a)) return doDownload();
+          // `base` is passed only when a three-way merge was possible. Then
+          // the choice settles just the clashing items — everything else from
+          // both devices is merged either way. Without a base there is
+          // nothing to merge against, so the choice is whole copy vs whole copy.
+          function askUser(remoteArchive, conflicts, base) {
             var diff = null;
             if (remoteArchive) {
               try { diff = diffArchives(a, remoteArchive); } catch (e) { /* shown as not-comparable */ }
             }
             return showConflictDialog(remote, localStamp, diff, conflicts).then(function(choice) {
+              if (choice !== 'drive' && choice !== 'local') {
+                return 'Sync conflict — not resolved yet. Sync again when ready to choose.';
+              }
+              if (base && remoteArchive) {
+                var resolved = null;
+                try {
+                  resolved = mergeArchives(base, a, remoteArchive, choice === 'drive' ? 'remote' : 'local');
+                } catch (e) { resolved = null; }
+                if (resolved) return doMerge(resolved.archive);
+              }
               if (choice === 'drive') return remoteArchive ? doImport(remoteArchive) : doDownload();
-              if (choice === 'local') return doUpload();
-              return 'Sync conflict — not resolved yet. Sync again when ready to choose.';
+              return doUpload();
             });
           }
           return downloadRemote(remote.id).then(function(remoteArchive) {
@@ -906,15 +985,23 @@
                 try { mergeResult = mergeArchives(base, a, remoteArchive); } catch (e) { mergeResult = null; }
               }
               if (mergeResult && !mergeResult.conflicts.length) return doMerge(mergeResult.archive);
-              return askUser(remoteArchive, mergeResult ? mergeResult.conflicts : null);
+              return askUser(remoteArchive, mergeResult ? mergeResult.conflicts : null, mergeResult ? base : null);
             });
           }, function() {
-            return askUser(null, null);
+            return askUser(null, null, null);
           });
         });
       }
       if (remoteChanged) return doDownload();
-      if (localChanged) return withLocalArchive(function() { return doUpload(); });
+      if (localChanged) {
+        return withLocalArchive(function(a) {
+          // An emptied device (cleared, or its storage evicted by the browser)
+          // must never replace a real backup — and, through it, every other
+          // device — with nothing. Bring the backup back down instead.
+          if (archiveIsEmpty(a)) return doDownload();
+          return doUpload();
+        });
+      }
       return finish('Already up to date.');
     });
 
@@ -976,6 +1063,19 @@
       }
       return status;
     }
+  }
+
+  // Forget this device's sync state without touching Google: no token is
+  // revoked (revoking would sign the user's other devices out too) and the
+  // Drive copy is left alone. Used by "Clear All Data", which must not leave
+  // an emptied device still connected.
+  function forgetDevice() {
+    clearCachedToken();
+    clearDeviceId();
+    clearRefreshToken();
+    localStorage.removeItem('gsync-meta');
+    localStorage.removeItem('gsync-auto');
+    return clearBase();
   }
 
   function disconnect() {
@@ -1184,6 +1284,7 @@
     meta: meta,
     syncNow: syncNow,
     disconnect: disconnect,
+    forgetDevice: forgetDevice,
     // Diagnostics: returns the sync event log as a pretty JSON string (also
     // logged to the console live with a [gsync] prefix). When sync next pauses,
     // run  copy(gsync.debugLog())  in the console and paste the result.

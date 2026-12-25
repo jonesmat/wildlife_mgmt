@@ -81,11 +81,22 @@
     var a = ev.target.closest && ev.target.closest('a[href]');
     if (!a || !shouldIntercept(a, ev)) return;
     ev.preventDefault();
-    navigate(a.href, true);
+    var href = a.href;
+    mayLeave().then(function(ok) { if (ok) navigate(href, true); });
   });
 
+  // The address the page on screen belongs to. Back/Forward change
+  // location before we hear about it, so this is what to put back when a
+  // leave guard says "stay".
+  var currentUrl = location.href;
+
   window.addEventListener('popstate', function() {
-    navigate(location.href, false);
+    var target = location.href;
+    if (target === currentUrl) return; // our own pushState undo, below
+    mayLeave().then(function(ok) {
+      if (ok) { navigate(target, false); return; }
+      history.pushState({}, '', currentUrl);
+    });
   });
 
   // For elements that navigate via script (onclick="location.href=…") rather
@@ -95,8 +106,52 @@
     var u;
     try { u = new URL(url, location.href); } catch (e) { location.assign(url); return; }
     if (!sameOrigin(u) || isHard(u.pathname)) { location.assign(url); return; }
-    navigate(u.href, true);
+    mayLeave().then(function(ok) { if (ok) navigate(u.href, true); });
   };
+
+  // ── Page teardown ──
+  // Page scripts re-run on every soft navigation, but whatever they attach to
+  // window/document (listeners, timers, pending saves) outlives the body swap
+  // and keeps firing against the next page. A page registers its cleanup with
+  // spaOnLeave(fn); each hook runs once, right before that page is replaced.
+  // (Real unloads don't come through here — pages that must flush on unload
+  // also listen for pagehide themselves and remove that listener in the hook.)
+  var leaveHooks = [];
+
+  // A page holding unsaved work registers spaSetLeaveGuard(fn). Before a soft
+  // navigation fn is asked whether it's OK to leave: it returns true/false or
+  // a Promise of one (asking the user is the page's job). The guard belongs
+  // to the page that set it and is dropped when that page is replaced.
+  var leaveGuard = null;
+  window.spaSetLeaveGuard = function(fn) {
+    leaveGuard = (typeof fn === 'function') ? fn : null;
+  };
+  function mayLeave() {
+    if (!leaveGuard) return Promise.resolve(true);
+    try {
+      return Promise.resolve(leaveGuard()).then(
+        function(ok) { return ok !== false; },
+        function() { return true; } // a broken guard must not trap the user
+      );
+    } catch (e) { return Promise.resolve(true); }
+  }
+  window.spaOnLeave = function(fn) {
+    if (typeof fn === 'function') leaveHooks.push(fn);
+  };
+  // addEventListener for window/document-level listeners owned by one page:
+  // removed again when that page is left.
+  window.spaListen = function(target, type, fn, opts) {
+    target.addEventListener(type, fn, opts);
+    leaveHooks.push(function() { target.removeEventListener(type, fn, opts); });
+  };
+  function runLeaveHooks() {
+    var hooks = leaveHooks;
+    leaveHooks = [];
+    leaveGuard = null;
+    hooks.forEach(function(fn) {
+      try { fn(); } catch (e) { /* one page's cleanup must not block navigation */ }
+    });
+  }
 
   var navToken = 0;
 
@@ -112,6 +167,7 @@
         if (token !== navToken) return; // a newer navigation superseded this one
         var doc = new DOMParser().parseFromString(html, 'text/html');
         if (push) history.pushState({}, '', url);
+        currentUrl = location.href;
         return swap(doc).then(function() {
           afterNavigate(url);
           progress(false);
@@ -174,7 +230,31 @@
     }, Promise.resolve());
   }
 
+  // Shared libraries sit in each page's <head> and load once per realm — but
+  // pages don't all list the same ones (plan.html has no dialog.js, say). Load
+  // whatever the incoming page's <head> asks for that this realm hasn't got
+  // yet, before its body scripts run; otherwise arriving by soft navigation
+  // leaves e.g. appConfirm undefined and the page's buttons silently dead.
+  function loadHeadScripts(doc) {
+    var wanted = Array.prototype.slice.call(doc.head.querySelectorAll('script[src]'));
+    return wanted.reduce(function(chain, node) {
+      return chain.then(function() {
+        var src = node.getAttribute('src');
+        if (document.head.querySelector('script[src="' + CSS.escape(src) + '"]')) return;
+        return new Promise(function(resolve) {
+          var s = document.createElement('script');
+          s.src = src;
+          s.onload = s.onerror = function() { resolve(); };
+          document.head.appendChild(s);
+        });
+      });
+    }, Promise.resolve());
+  }
+
   function swap(doc) {
+    // The outgoing page's DOM is still intact here, so its hooks can read
+    // form values (e.g. to flush an autosave) before it is replaced.
+    runLeaveHooks();
     mergeHead(doc);
     // Replace the body's content. Persistent singletons (the sync pill, the
     // help button, the progress bar) are re-created by their own code after
@@ -189,7 +269,7 @@
     // Move the progress bar back so it stays on top.
     if (bar) document.body.appendChild(bar);
     window.scrollTo(0, 0);
-    return runScripts(injected);
+    return loadHeadScripts(doc).then(function() { return runScripts(injected); });
   }
 
   // The hard page load already ran a sync check; soft navigations happen far

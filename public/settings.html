@@ -897,14 +897,19 @@ Rules:
   <div class="set-modal">
     <h3 style="color:#8b1a1a;font-size:1.05rem;margin-bottom:8px">Clear all app data?</h3>
     <p style="font-size:0.88rem;color:#555;margin-bottom:8px">
-      Everything will be permanently deleted and <strong>cannot be recovered</strong>.
-      If you haven't already, Cancel and export an archive backup first.
+      Everything on this device will be permanently deleted and <strong>cannot be recovered</strong>.
+      If you haven't already, export a backup first.
+    </p>
+    <p id="clearSyncNote" style="display:none;font-size:0.88rem;color:#555;margin-bottom:8px">
+      This also disconnects this device from Google Drive sync. The copy in your Google Drive
+      <strong>is not deleted</strong> &mdash; connect sync again to bring it back, here or on another device.
     </p>
     <p style="font-size:0.88rem;color:#555;margin-bottom:10px">Type <strong>delete</strong> to confirm.</p>
     <input type="text" id="clearConfirmInput" autocomplete="off" placeholder="Type delete to confirm"
            style="width:100%;padding:8px 10px;border:1px solid #ccc;border-radius:4px;margin-bottom:14px"
            oninput="document.getElementById('clearConfirmBtn').disabled = this.value.trim().toLowerCase() !== 'delete'">
-    <div style="display:flex;gap:8px;justify-content:flex-end">
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+      <button class="btn btn-secondary" style="margin-right:auto" onclick="exportData()">Export backup first</button>
       <button class="btn btn-secondary" onclick="closeClearModal()">Cancel</button>
       <button class="btn btn-primary" id="clearConfirmBtn" disabled style="background:#b32424" onclick="runClearData()">Clear All Data</button>
     </div>
@@ -1690,9 +1695,40 @@ async function scaleArchiveImages(archive, statusEl) {
   }
 }
 
+// What "Clear current data, then restore backup" is about to delete, or ''
+// when this device holds nothing yet.
+async function currentDataSummary() {
+  var resp = await fetch('/api/data');
+  if (!resp.ok) return '';
+  var d = await resp.json();
+  var parts = [];
+  function add(n, one, many) { if (n) parts.push(n + ' ' + (n === 1 ? one : many)); }
+  add((d.log || []).length, 'log entry', 'log entries');
+  add(Object.keys(d.reports || {}).length, 'annual report', 'annual reports');
+  add((d.propertyImages || []).length, 'property image', 'property images');
+  add((d.routes || []).length, 'route', 'routes');
+  add((d.bucks || []).length, 'buck', 'bucks');
+  add((d.assets || []).length, 'asset', 'assets');
+  add((d.pois || []).length, 'point of interest', 'points of interest');
+  add((d.censusCampaigns || []).length, 'census campaign', 'census campaigns');
+  if (d.planUpdatedAt) parts.push('your management plan');
+  return parts.join(', ');
+}
+
 async function runImport(mode) {
   if (!pendingArchive) return;
   var archive = pendingArchive;
+  if (mode === 'replace') {
+    var existing = await currentDataSummary();
+    if (existing) {
+      var ok = await appConfirm(
+        'This deletes what is on this device now (' + existing + ') and puts the backup in its place.' +
+        (syncConnected() ? '\nWith Google Drive sync on, your other devices will follow at their next sync.' : '') +
+        '\nIf you might want the current data again, cancel and use Export All Data first.',
+        'Replace everything on this device?', 'Replace everything');
+      if (!ok) return; // the import dialog stays open
+    }
+  }
   closeImportModal();
   var status = document.getElementById('importStatus');
   try {
@@ -1719,7 +1755,12 @@ async function runImport(mode) {
   }
 }
 
+function syncConnected() {
+  return !!(window.gsync && gsync.meta && gsync.meta().lastSyncAt);
+}
+
 function openClearModal() {
+  document.getElementById('clearSyncNote').style.display = syncConnected() ? '' : 'none';
   document.getElementById('clearConfirmInput').value = '';
   document.getElementById('clearConfirmBtn').disabled = true;
   document.getElementById('clearModal').classList.add('open');
@@ -1732,8 +1773,21 @@ function closeClearModal() {
 
 async function runClearData() {
   closeClearModal();
-  await fetch('/api/clear-data', { method: 'POST' });
-  await appDialog('All app data has been cleared.');
+  // Disconnect sync here first. Left connected, the emptied device would
+  // sync its emptiness — or pull everything straight back down.
+  var wasSynced = syncConnected();
+  if (wasSynced && gsync.forgetDevice) {
+    try { await gsync.forgetDevice(); } catch (e) { /* the local wipe below clears its state anyway */ }
+  }
+  var resp = await fetch('/api/clear-data', { method: 'POST' });
+  if (!resp.ok) {
+    await appDialog('The data could not be cleared. Reload the page and try again.');
+    return;
+  }
+  await appDialog(wasSynced
+    ? 'All app data on this device has been cleared, and this device is disconnected from Google Drive sync. ' +
+      'The copy in your Google Drive was not deleted.'
+    : 'All app data has been cleared.');
   location.reload();
 }
 
