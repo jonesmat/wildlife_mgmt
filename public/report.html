@@ -129,9 +129,12 @@
 <script>
 var year = location.pathname.split('/').pop();
 document.getElementById('pageTitle').textContent = `${year} Annual Report (PWD 888-W7000)`;
-document.getElementById('pdfBtn').onclick = () => window.open(`/report-print/${year}`, '_blank');
+// Save first so the PDF never misses the field that was just edited; the
+// window opens in the same click (no await) so popup blockers allow it.
+document.getElementById('pdfBtn').onclick = () => { saveData(); window.open(`/report-print/${year}`, '_blank'); };
 
 var reportData = {};
+var reportLoaded = false;
 var planOwner = {};
 var propImages = [];
 var allRoutes = [];
@@ -151,7 +154,13 @@ function propImgFile(id) {
 }
 
 async function init() {
-  const allData = await (await fetch('/api/data')).json();
+  const res = await fetch('/api/data');
+  if (!res.ok) {
+    // Never treat an error payload as the report — the next save would write it back.
+    document.getElementById('savedIndicator').textContent = 'Could not load the report — reload the page';
+    return;
+  }
+  const allData = await res.json();
   planOwner = allData.plan.owner;
 
   // Fill owner display
@@ -164,6 +173,7 @@ async function init() {
   document.getElementById('dispCounty').textContent = planOwner.majorityCounty;
 
   reportData = (allData.reports && allData.reports[year]) || {};
+  reportLoaded = true;
   renderActivities('', reportData);
   populateForm(reportData);
   setupAutoSave();
@@ -211,15 +221,23 @@ function collectForm(data) {
 }
 
 async function saveData() {
-  collectForm(reportData);
-  await fetch(`/api/reports/${year}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(reportData)
-  });
+  if (!reportLoaded) return;
+  collectForm(reportData); // synchronous — must happen before the first await
+  let ok = false;
+  try {
+    const res = await fetch(`/api/reports/${year}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(reportData)
+    });
+    ok = res.ok;
+  } catch (e) { ok = false; }
+  // The page may have been left while the save was in flight.
   const ind = document.getElementById('savedIndicator');
-  ind.textContent = 'Saved';
-  setTimeout(() => ind.textContent = '', 2000);
+  if (!ind) return;
+  ind.textContent = ok ? 'Saved' : 'Save failed — try again';
+  ind.style.color = ok ? '' : '#ffd2d2';
+  if (ok) setTimeout(() => { if (ind.textContent === 'Saved') ind.textContent = ''; }, 2000);
 }
 
 // ── Update report from Activity Log ──
@@ -471,11 +489,7 @@ function setupScrollSpy() {
 }
 
 function setupAutoSave() {
-  let timer;
-  document.addEventListener('change', () => {
-    clearTimeout(timer);
-    timer = setTimeout(saveData, 1500);
-  });
+  setupFormAutoSave(document.querySelector('main.main'), saveData);
 }
 
 var ALL_LOG_ENTRIES = [];

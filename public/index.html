@@ -1263,7 +1263,11 @@
   document.getElementById('eventModal').addEventListener('click', function(ev) {
     if (ev.target === this) closeEventModal();
   });
-  document.addEventListener('keydown', function(ev) {
+  // spaListen (not document.addEventListener): this script re-runs on every
+  // visit to Home, and a document listener would otherwise pile up and keep
+  // firing on other pages. (The fallback covers a tab that was opened before
+  // spa.js gained spaListen and soft-navigated to this newer page.)
+  (window.spaListen || function(t, type, fn) { t.addEventListener(type, fn); })(document, 'keydown', function(ev) {
     if (ev.key === 'Escape') { closeSnoozeModal(); closeCompleteModal(); closeEventModal(); }
   });
 

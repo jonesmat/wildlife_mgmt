@@ -41,6 +41,10 @@
           resolve(result && result.result !== undefined ? result.result : undefined);
         };
         tx.onerror = function() { reject(tx.error); };
+        // A transaction that fails at commit time (e.g. the browser's storage
+        // quota is exceeded) fires only 'abort' — without this the promise
+        // would never settle and every later API call would queue behind it.
+        tx.onabort = function() { reject(tx.error || new Error('Storage transaction aborted')); };
       });
     });
   }
@@ -435,6 +439,17 @@
     });
   }
 
+  // Record ids are millisecond timestamps (kept as-is: existing data, deep
+  // links and sync all carry them). Two records created in the same
+  // millisecond used to get the same id; bump until it is free in its list.
+  function newId(list) {
+    var n = Date.now();
+    var taken = {};
+    (list || []).forEach(function(x) { if (x && x.id != null) taken[x.id] = true; });
+    while (taken[String(n)]) n++;
+    return String(n);
+  }
+
   // ── API implementation (mirrors the old server routes) ──
 
   var CAMPAIGN_KEYS = ['year', 'name', 'species', 'surveyType', 'routeId', 'routeMiles',
@@ -447,14 +462,21 @@
     var m;
     var now = new Date().toISOString();
 
-    if (pathname === '/api/data') {
-      if (method === 'GET') return json(data);
-      if (method === 'POST') {
-        body.planUpdatedAt = now;
-        await saveData(body);
-        return json({ ok: true });
-      }
+    // The plan editor saves only its own two sections. POST /api/data used to
+    // replace the whole blob with the request body, so a page holding a copy
+    // loaded earlier (another tab, or before a sync) silently erased log
+    // entries, reports, etc. added since. It is kept as an alias for a plan
+    // save so an older cached plan page can't do that either.
+    if ((pathname === '/api/plan' || pathname === '/api/data') && method === 'POST') {
+      if (!body.plan || typeof body.plan !== 'object') return json({ error: 'plan required' }, 400);
+      data.plan = body.plan;
+      if (body.activities && typeof body.activities === 'object') data.activities = body.activities;
+      data.planUpdatedAt = now;
+      await saveData(data);
+      return json({ ok: true });
     }
+
+    if (pathname === '/api/data' && method === 'GET') return json(data);
 
     if (pathname === '/api/years' && method === 'GET') {
       return json({
@@ -486,7 +508,7 @@
     if (pathname === '/api/log') {
       if (method === 'GET') return json(data.log || []);
       if (method === 'POST') {
-        body.id = String(Date.now());
+        body.id = newId(data.log);
         data.log.push(body);
         await saveData(data);
         return json(body);
@@ -563,7 +585,7 @@
       if (method === 'GET') return json(data.routes);
       if (method === 'POST') {
         var route = {
-          id: String(Date.now()),
+          id: newId(data.routes),
           name: body.name || 'Unnamed Route',
           imageId: body.imageId || null,
           points: body.points || [],
@@ -596,7 +618,7 @@
       if (method === 'GET') return json(data.bucks);
       if (method === 'POST') {
         var buck = {
-          id: String(Date.now()),
+          id: newId(data.bucks),
           name: body.name || 'Unnamed Buck',
           notes: body.notes || '',
           birthYear: body.birthYear || '',
@@ -637,7 +659,7 @@
     if (pathname === '/api/census-campaigns') {
       if (method === 'GET') return json(data.censusCampaigns);
       if (method === 'POST') {
-        var camp = { id: String(Date.now()), createdAt: now, updatedAt: now };
+        var camp = { id: newId(data.censusCampaigns), createdAt: now, updatedAt: now };
         CAMPAIGN_KEYS.forEach(function(k) { if (body[k] !== undefined) camp[k] = body[k]; });
         if (!camp.name) camp.name = (camp.year || '') + ' Census';
         data.censusCampaigns.push(camp);
@@ -671,7 +693,7 @@
       if (method === 'GET') return json(data.assets);
       if (method === 'POST') {
         var asset = {
-          id: String(Date.now()),
+          id: newId(data.assets),
           name: body.name || 'Unnamed Asset',
           category: body.category || 'Other',
           location: body.location || '',
@@ -717,7 +739,7 @@
       if (method === 'GET') return json(data.pois);
       if (method === 'POST') {
         var poi = {
-          id: String(Date.now()),
+          id: newId(data.pois),
           name: body.name || 'Unnamed Point',
           notes: body.notes || '',
           loc: body.loc || null,
@@ -759,7 +781,7 @@
       if (method === 'GET') return json(data.reminders);
       if (method === 'POST') {
         var rem = {
-          id: String(Date.now()),
+          id: newId(data.reminders),
           text: body.text || 'Reminder',
           date: body.date || '',
           assetId: body.assetId || '',
@@ -793,7 +815,7 @@
       if (method === 'GET') return json(data.customEvents);
       if (method === 'POST') {
         var cev = {
-          id: String(Date.now()),
+          id: newId(data.customEvents),
           name: body.name || 'Event',
           date: body.date || '',
           endDate: body.endDate || '',
@@ -1093,6 +1115,21 @@
     return String(name == null ? '' : name).replace(/[^A-Za-z0-9._-]/g, '');
   };
 
+  // Every API call is load-the-blob → change it → write it back, with awaits
+  // in between. Run them one at a time, or two overlapping calls both start
+  // from the same copy and the second write silently erases the first.
+  // The Web Locks API extends the same queue across tabs of this app; where
+  // it's missing, calls are still serialized within the page.
+  var apiQueue = Promise.resolve();
+  function serialized(fn) {
+    if (navigator.locks && navigator.locks.request) {
+      return navigator.locks.request('wildlife-mgmt-data', fn);
+    }
+    var run = apiQueue.then(fn, fn);
+    apiQueue = run.then(function() {}, function() {});
+    return run;
+  }
+
   var realFetch = window.fetch.bind(window);
   window.fetch = function(input, init) {
     var url = (typeof input === 'string') ? input : input.url;
@@ -1101,7 +1138,7 @@
     if (a.pathname.indexOf('/api/') === 0 || a.pathname.indexOf('api/') === 0) {
       var pathname = a.pathname.charAt(0) === '/' ? a.pathname : '/' + a.pathname;
       var method = ((init && init.method) || (typeof input !== 'string' && input.method) || 'GET').toUpperCase();
-      return handleApi(method, pathname, init).catch(function(err) {
+      return serialized(function() { return handleApi(method, pathname, init); }).catch(function(err) {
         return json({ error: String(err && err.message || err) }, 500);
       });
     }

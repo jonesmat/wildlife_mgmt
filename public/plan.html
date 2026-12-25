@@ -18,7 +18,7 @@
   <div class="header-actions">
     <span class="saved-indicator" id="savedIndicator"></span>
     <button class="btn btn-white" onclick="saveData()">Save</button>
-    <button class="btn btn-secondary" onclick="window.open('/plan-print','_blank')">Generate PDF</button>
+    <button class="btn btn-secondary" onclick="openPlanPdf()">Generate PDF</button>
     <a href="/" class="btn btn-white">Home</a>
   </div>
 </header>
@@ -220,9 +220,18 @@
 <script>
 var appData = {};
 
+var planLoaded = false;
+var planAutoSave = null;
+
 async function init() {
   const res = await fetch('/api/data');
+  if (!res.ok) {
+    // Never treat an error payload as the plan — the next save would write it back.
+    document.getElementById('savedIndicator').textContent = 'Could not load the plan — reload the page';
+    return;
+  }
   appData = await res.json();
+  planLoaded = true;
   // Render Part VIII first so its fields exist in the DOM before we populate —
   // otherwise those fields load blank and the next autosave writes the blanks
   // back over the saved values.
@@ -272,16 +281,44 @@ function collectForm(data) {
   return data;
 }
 
+// Saves only the plan's own sections (plan + Part VIII activities). The rest
+// of the app's data is never sent back, so a copy loaded a while ago can't
+// overwrite log entries, reports, etc. that changed since.
 async function saveData() {
-  collectForm(appData);
-  await fetch('/api/data', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(appData)
-  });
+  if (!planLoaded) return;
+  collectForm(appData); // synchronous — must happen before the first await
+  let ok = false;
+  try {
+    let res = await fetch('/api/plan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan: appData.plan, activities: appData.activities })
+    });
+    if (res.status === 404) {
+      // A tab opened before store.js had /api/plan (it soft-navigated to this
+      // newer page): save the way that older store expects.
+      res = await fetch('/api/data', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(appData)
+      });
+    }
+    ok = res.ok;
+  } catch (e) { ok = false; }
+  // The page may have been left while the save was in flight.
   const ind = document.getElementById('savedIndicator');
-  ind.textContent = 'Saved';
-  setTimeout(() => ind.textContent = '', 2000);
+  if (!ind) return;
+  ind.textContent = ok ? 'Saved' : 'Save failed — try again';
+  ind.style.color = ok ? '' : '#ffd2d2';
+  if (ok) setTimeout(() => { if (ind.textContent === 'Saved') ind.textContent = ''; }, 2000);
+}
+
+// Save first so the PDF never misses the field that was just edited. The
+// window opens in the same click (no await) so popup blockers allow it; the
+// print page's read queues behind the save.
+function openPlanPdf() {
+  saveData();
+  window.open('/plan-print', '_blank');
 }
 
 function setupHighFence() {
@@ -331,11 +368,7 @@ function setupScrollSpy() {
 }
 
 function setupAutoSave() {
-  let timer;
-  document.addEventListener('change', () => {
-    clearTimeout(timer);
-    timer = setTimeout(saveData, 1500);
-  });
+  planAutoSave = setupFormAutoSave(document.getElementById('mainContent'), saveData);
 }
 
 init();

@@ -1,3 +1,45 @@
+// Debounced autosave shared by the plan and report editors.
+//
+// Listens on the form's own container, so the listeners disappear with the
+// page — a listener on `document` survives a soft navigation and keeps saving
+// this page's (by then stale) data from whatever page comes next. A pending
+// save is flushed when the page is left: by a soft navigation (spa.js leave
+// hook, which runs while the form is still in the DOM), a real unload, or the
+// tab being hidden.
+//
+// `save` must read the form synchronously, before its first await.
+function setupFormAutoSave(root, save) {
+  var timer = null;
+  var dirty = false;
+  function run() {
+    clearTimeout(timer);
+    timer = null;
+    dirty = false;
+    return save();
+  }
+  function schedule() {
+    dirty = true;
+    clearTimeout(timer);
+    timer = setTimeout(run, 1000);
+  }
+  function flush() { if (dirty) run(); }
+  function onHide() { if (document.visibilityState === 'hidden') flush(); }
+
+  root.addEventListener('input', schedule);
+  root.addEventListener('change', schedule);
+  window.addEventListener('pagehide', flush);
+  document.addEventListener('visibilitychange', onHide);
+  if (window.spaOnLeave) {
+    spaOnLeave(function() {
+      flush();
+      clearTimeout(timer);
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onHide);
+    });
+  }
+  return { flush: flush };
+}
+
 function renderActivities(dataPrefix, activitiesData) {
   const container = document.getElementById('activitiesSection');
   if (!container) return;

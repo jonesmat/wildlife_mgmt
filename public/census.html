@@ -976,9 +976,19 @@ function releaseAwake() {
   try { if (wakeLock) wakeLock.release(); } catch (e) { /* already released */ }
   wakeLock = null;
 }
-document.addEventListener('visibilitychange', function() {
+// spaListen: removed again when this page is left (see spa.js). The fallback
+// covers a tab opened before spa.js had it.
+(window.spaListen || function(t, type, fn) { t.addEventListener(type, fn); })(document, 'visibilitychange', function() {
   var el = document.getElementById('tally');
   if (document.visibilityState === 'visible' && el && el.classList.contains('open')) keepAwake();
+});
+// Leaving with the tally open (e.g. the Back button): the router keeps <body>,
+// so undo what showTally() did to it and stop the clock. The tally itself is
+// already persisted and resumes from the Census page.
+if (window.spaOnLeave) spaOnLeave(function() {
+  clearInterval(tickTimer);
+  document.body.style.overflow = '';
+  releaseAwake();
 });
 
 function moonPhaseIndex(date) {

@@ -195,9 +195,14 @@ document.getElementById('yearsList').addEventListener('click', function(ev) {
 document.getElementById('deleteModal').addEventListener('click', function(ev) {
   if (ev.target === this) closeDeleteModal();
 });
-document.addEventListener('keydown', function(ev) {
+// spaListen: removed again when this page is left (see spa.js). The fallback
+// covers a tab opened before spa.js had it.
+(window.spaListen || function(t, type, fn) { t.addEventListener(type, fn); })(document, 'keydown', function(ev) {
   if (ev.key === 'Escape') closeDeleteModal();
-  if (ev.key === 'Enter' && document.getElementById('deleteModal').classList.contains('open') &&
+  // Enter confirms only from the "type delete" box — not while Cancel (or
+  // anything else) has focus, where Enter means "press that button".
+  if (ev.key === 'Enter' && ev.target === document.getElementById('deleteConfirmInput') &&
+      document.getElementById('deleteModal').classList.contains('open') &&
       !document.getElementById('deleteConfirmBtn').disabled) confirmDeleteReport();
 });
 
