@@ -7,6 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <script src="/theme.js"></script>
 <script src="/store.js"></script>
+<script src="/ui.js"></script>
 <script src="/dialog.js"></script>
 <link rel="stylesheet" href="/form-shared.css">
 <style>
@@ -123,24 +124,6 @@ async function load() {
   render();
 }
 
-function escHtml(s) {
-  if (!s) return '';
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-}
-function escAttr(s) {
-  if (!s) return '';
-  return String(s).replace(/[&<>"']/g, function(c) {
-    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-  });
-}
-
-function fmtDate(s) {
-  if (!s) return '';
-  try {
-    return new Date(s).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-  } catch (e) { return s; }
-}
-
 function buckEntries(buckId) {
   return entries.filter(function(e) {
     return e['hv-buckId'] === buckId || e['si-buckId'] === buckId;
@@ -194,14 +177,14 @@ function yoyStrip(b, linked) {
     var line;
     if (g.harvest) {
       line = '🎯 Harvested' +
-        (g.harvest['hv-points'] ? ', ' + g.harvest['hv-points'] + '-pt' : '') +
+        (g.harvest['hv-points'] ? ', ' + escHtml(g.harvest['hv-points']) + '-pt' : '') +
         (parseFloat(g.harvest['hv-bc-net']) > 0 ? ', ' + fmtEighths(parseFloat(g.harvest['hv-bc-net'])) + ' B&amp;C' : '');
     } else {
       line = '👀 ' + g.sightings + ' sighting' + (g.sightings === 1 ? '' : 's');
     }
     return '<div class="yoy-card">' + img +
       '<div class="yoy-cap">' +
-        '<span class="yoy-year">' + y + '</span>' +
+        '<span class="yoy-year">' + escHtml(y) + '</span>' +
         (a !== null ? ' <span class="yoy-age">' + ageLabel(a) + '</span>' : '') +
         '<div class="yoy-line">' + line + '</div>' +
       '</div></div>';
@@ -261,7 +244,7 @@ function render() {
       var first = years[0], last = years[years.length - 1];
       span = (first === last) ? first : first + '–' + last;
     }
-    var stats = linked.length + ' encounter' + (linked.length === 1 ? '' : 's') + (span ? ' · ' + span : '');
+    var stats = linked.length + ' encounter' + (linked.length === 1 ? '' : 's') + (span ? ' · ' + escHtml(span) : '');
     if (b.birthYear) {
       var harvestEntry = null;
       linked.forEach(function(e) { if (e.type === 'Harvest') harvestEntry = e; });
@@ -279,10 +262,10 @@ function render() {
         : '';
       return '<div class="bt-item">' +
         '<span class="bt-icon">' + (TYPE_ICONS[e.type] || '📌') + '</span>' +
-        '<span class="bt-date">' + fmtDate(e.datetime) + '</span>' +
+        '<span class="bt-date">' + escHtml(fmtDate(e.datetime)) + '</span>' +
         '<span class="bt-title">' + escHtml(entryLine(e)) + '</span>' +
         thumb +
-        '<a class="bt-link" href="/activity#entry-' + e.id + '">view</a>' +
+        '<a class="bt-link" href="/activity#entry-' + sanFn(e.id) + '">view</a>' +
       '</div>';
     }).join('');
     if (!timeline) timeline = '<div style="color:#999;font-size:0.82rem;font-style:italic">No linked entries yet — link Harvest or Sighting entries to this buck in the Activity Log.</div>';
@@ -290,7 +273,7 @@ function render() {
     var bid = sanFn(b.id);
     var statusControl = (status === 'Harvested')
       ? ''
-      : '<select onchange="setStatus(\'' + bid + '\', this.value)">' +
+      : '<select onchange="setStatus(\'' + bid + '\', this)">' +
           '<option' + (b.status === 'Watching' ? ' selected' : '') + '>Watching</option>' +
           '<option' + (b.status === 'Gone' ? ' selected' : '') + '>Gone</option>' +
         '</select>';
@@ -345,21 +328,28 @@ function hideNewBuck() {
 async function createBuck() {
   var name = document.getElementById('newBuckName').value.trim();
   if (!name) return;
-  await fetch('/api/bucks', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: name, notes: document.getElementById('newBuckNotes').value.trim() })
-  });
+  try {
+    await apiSend('POST', '/api/bucks', { name: name, notes: document.getElementById('newBuckNotes').value.trim() });
+  } catch (err) {
+    await showSaveError(err, 'The buck was not saved.');
+    return;
+  }
   document.getElementById('newBuckName').value = '';
   document.getElementById('newBuckNotes').value = '';
   hideNewBuck();
   load();
 }
 
-async function setStatus(id, status) {
-  await fetch('/api/bucks/' + id, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ status: status })
-  });
+async function setStatus(id, sel) {
+  try {
+    await apiSend('PUT', '/api/bucks/' + id, { status: sel.value });
+  } catch (err) {
+    // Put the dropdown back to what is actually stored
+    var b = bucks.find(function(x) { return sanFn(x.id) === id; });
+    sel.value = (b && b.status === 'Gone') ? 'Gone' : 'Watching';
+    await showSaveError(err, 'The buck’s status was not changed.');
+    return;
+  }
   load();
 }
 
@@ -369,20 +359,27 @@ function toggleEdit(id) {
 }
 
 async function saveEdit(id) {
-  await fetch('/api/bucks/' + id, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  try {
+    await apiSend('PUT', '/api/bucks/' + id, {
       name: document.getElementById('editName-' + id).value.trim() || 'Unnamed Buck',
       notes: document.getElementById('editNotes-' + id).value.trim(),
       birthYear: document.getElementById('editBirthYear-' + id).value.trim()
-    })
-  });
+    });
+  } catch (err) {
+    await showSaveError(err, 'The buck was not saved.');
+    return;
+  }
   load();
 }
 
 async function deleteBuck(id) {
   if (!(await appConfirm('Linked log entries are kept, just unlinked.', 'Remove this buck from the watch list?', 'Remove'))) return;
-  await fetch('/api/bucks/' + id, { method: 'DELETE' });
+  try {
+    await apiSend('DELETE', '/api/bucks/' + id);
+  } catch (err) {
+    await showSaveError(err, 'The buck was not removed.');
+    return;
+  }
   load();
 }
 

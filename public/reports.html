@@ -7,6 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <script src="/theme.js"></script>
 <script src="/store.js"></script>
+<script src="/ui.js"></script>
 <script src="/dialog.js"></script>
 <link rel="stylesheet" href="/form-shared.css">
 <style>
@@ -100,12 +101,6 @@ function fmtEdited(iso) {
 // treat them as untrusted: escape for HTML, encode for URLs, and pass them to
 // handlers via data attributes (below) rather than interpolating into inline
 // onclick JS, where HTML-escaping wouldn't stop a breakout.
-function escHtml(s) {
-  return String(s == null ? '' : s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
-
 async function loadYears() {
   const res = await (await fetch('/api/years')).json();
   const years = res.years || [];
@@ -183,8 +178,8 @@ function deleteConfirmChanged() {
 
 async function confirmDeleteReport() {
   if (!deleteTargetYear) return;
-  var resp = await fetch('/api/reports/' + encodeURIComponent(deleteTargetYear), { method: 'DELETE' });
-  if (!resp.ok) appDialog('Failed to delete report (HTTP ' + resp.status + ')');
+  try { await apiSend('DELETE', '/api/reports/' + encodeURIComponent(deleteTargetYear)); }
+  catch (err) { showSaveError(err, 'The report was not deleted.'); return; }
   closeDeleteModal();
   loadYears();
 }

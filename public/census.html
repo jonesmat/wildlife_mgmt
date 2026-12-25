@@ -7,6 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <script src="/theme.js"></script>
 <script src="/store.js"></script>
+<script src="/ui.js"></script>
 <script src="/dialog.js"></script>
 <link rel="stylesheet" href="/form-shared.css">
 <style>
@@ -94,6 +95,8 @@
   user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
 }
 .tally.open { display: flex; }
+/* Messages (e.g. "count was not saved") must show above the full-screen tally */
+body .app-dialog-overlay { z-index: 1600; }
 /* Dark mode inverts the whole page; invert the tally back so it stays dark */
 html.dark-mode .tally { filter: invert(1) hue-rotate(180deg); }
 .tally-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.82rem; color: #a06a6a; }
@@ -311,23 +314,8 @@ var readings = [];   // [{ l, r }] yards, one per stop, for the open editor
 var q = new URLSearchParams(location.search);
 if (/^\d{4}$/.test(q.get('year') || '')) year = parseInt(q.get('year'), 10);
 
-function escHtml(s) {
-  if (s === null || s === undefined) return '';
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-function escAttr(s) {
-  if (s === null || s === undefined) return '';
-  return String(s).replace(/[&<>"']/g, function(c) {
-    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-  });
-}
 function num(v) { var n = parseFloat(v); return isFinite(n) ? n : null; }
 function round1(n) { return Math.round(n * 10) / 10; }
-function fmtDate(s) {
-  if (!s) return '';
-  var d = new Date(s.length === 10 ? s + 'T12:00:00' : s);
-  return isNaN(d) ? s : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
 function $(id) { return document.getElementById(id); }
 
 // ── Census math (TPWD spotlight method) ──
@@ -397,14 +385,14 @@ function analyze(c) {
     var mean = totalDeer / counted.length;
     counted.forEach(function(r) {
       if (mean > 0 && Math.abs(r.total - mean) / mean > 0.5) {
-        res.notes.push('The ' + fmtDate(r.date) + ' count (' + r.total + ') is far from the average (' +
+        res.notes.push('The ' + fmtDateShort(r.date) + ' count (' + r.total + ') is far from the average (' +
           round1(mean) + '). Many biologists run a fourth night when one count is off like this.');
       }
     });
   }
   runs.forEach(function(r) {
     if ((c.windowStart && r.date < c.windowStart) || (c.windowEnd && r.date > c.windowEnd)) {
-      res.notes.push('The ' + fmtDate(r.date) + ' count falls outside the survey window.');
+      res.notes.push('The ' + fmtDateShort(r.date) + ' count falls outside the survey window.');
     }
   });
   return res;
@@ -412,7 +400,9 @@ function analyze(c) {
 
 function status(c, res) {
   var target = parseInt(c.targetCounts, 10) || 3;
-  var today = new Date().toISOString().slice(0, 10);
+  // Local calendar day; toISOString() would already be tomorrow in the evening
+  var now = new Date();
+  var today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
   if (res.counted.length >= target) return { cls: 'complete', label: 'Complete' };
   if (c.windowEnd && today > c.windowEnd) return { cls: 'late', label: 'Window passed' };
   if (res.runs.length) return { cls: 'active', label: 'In progress' };
@@ -474,7 +464,7 @@ function renderCampaign(c) {
   var target = parseInt(c.targetCounts, 10) || 3;
   var id = escAttr(c.id);
   var sub = [c.surveyType || 'Spotlight Count', c.species, routeName(c.routeId),
-    (c.windowStart || c.windowEnd) ? fmtDate(c.windowStart) + ' – ' + fmtDate(c.windowEnd) : '']
+    (c.windowStart || c.windowEnd) ? fmtDateShort(c.windowStart) + ' – ' + fmtDateShort(c.windowEnd) : '']
     .filter(Boolean).map(escHtml).join(' · ');
 
   var slots = '';
@@ -482,7 +472,7 @@ function renderCampaign(c) {
   for (var i = 0; i < n; i++) {
     var r = res.runs[i];
     slots += r
-      ? '<div class="slot done">Count ' + (i + 1) + '<small>' + escHtml(fmtDate(r.date)) +
+      ? '<div class="slot done">Count ' + (i + 1) + '<small>' + escHtml(fmtDateShort(r.date)) +
           (r.total !== null ? ' · ' + r.total + ' seen' : '') + '</small></div>'
       : '<div class="slot">Count ' + (i + 1) + '<small>not yet</small></div>';
   }
@@ -499,7 +489,7 @@ function renderCampaign(c) {
       '<th>Fawns</th><th>Unk.</th><th>Total</th><th>Ac / deer</th><th>Herd est.</th></tr></thead><tbody>' +
       res.runs.map(function(r) {
         var apd = (res.va && r.total) ? res.va / r.total : null;
-        return '<tr><td><a href="/activity#entry-' + escAttr(encodeURIComponent(r.id)) + '">' + escHtml(fmtDate(r.date)) + '</a></td>' +
+        return '<tr><td><a href="/activity#entry-' + escAttr(encodeURIComponent(r.id)) + '">' + escHtml(fmtDateShort(r.date)) + '</a></td>' +
           '<td>' + (r.structured ? r.bucks : '') + '</td><td>' + (r.structured ? r.does : '') + '</td>' +
           '<td>' + (r.structured ? r.fawns : '') + '</td><td>' + (r.structured ? r.unknown : '') + '</td>' +
           '<td>' + (r.total !== null ? r.total : '—') + '</td>' +
@@ -572,7 +562,7 @@ function renderUnlinked(list) {
   box.innerHTML = '<div class="unlinked"><strong>' + loose.length + ' census entr' + (loose.length === 1 ? 'y' : 'ies') +
     ' from ' + year + ' not in a campaign</strong>' +
     loose.map(function(e) {
-      return '<div class="unlinked-row"><span style="flex:1">' + escHtml(fmtDate((e.datetime || '').slice(0, 10))) + ' — ' +
+      return '<div class="unlinked-row"><span style="flex:1">' + escHtml(fmtDateShort((e.datetime || '').slice(0, 10))) + ' — ' +
         escHtml(e['ce-surveyType'] || 'Census') + (e['ce-total'] ? ' · ' + escHtml(e['ce-total']) : '') + '</span>' +
         list.map(function(c) {
           return '<button class="btn btn-secondary" style="padding:4px 10px;font-size:0.78rem" data-act="link" data-id="' +
@@ -715,11 +705,13 @@ async function saveCampaign() {
     var existing = campaigns.find(function(x) { return x.id === editingId; });
     if (existing) body.year = existing.year;
   }
-  await fetch(editingId ? '/api/census-campaigns/' + encodeURIComponent(editingId) : '/api/census-campaigns', {
-    method: editingId ? 'PUT' : 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
-  });
+  try {
+    if (editingId) await apiSend('PUT', '/api/census-campaigns/' + encodeURIComponent(editingId), body);
+    else await apiSend('POST', '/api/census-campaigns', body);
+  } catch (err) {
+    await showSaveError(err, 'The campaign was not saved.');
+    return;
+  }
   closeEditor();
   load();
 }
@@ -734,7 +726,12 @@ async function deleteCampaign(id) {
   var c = campaigns.find(function(x) { return x.id === id; });
   if (!c) return;
   if (!(await appConfirm('Its counts stay in the Activity Log, just no longer grouped.', 'Delete “' + (c.name || 'campaign') + '”?', 'Delete'))) return;
-  await fetch('/api/census-campaigns/' + encodeURIComponent(id), { method: 'DELETE' });
+  try {
+    await apiSend('DELETE', '/api/census-campaigns/' + encodeURIComponent(id));
+  } catch (err) {
+    await showSaveError(err, 'The campaign was not deleted.');
+    return;
+  }
   load();
 }
 
@@ -743,9 +740,12 @@ async function linkEntry(campId, entryId) {
   var c = campaigns.find(function(x) { return x.id === campId; });
   if (!e || !c) return;
   var upd = Object.assign({}, e, { 'ce-campaignId': campId });
-  await fetch('/api/log/' + encodeURIComponent(entryId), {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(upd)
-  });
+  try {
+    await apiSend('PUT', '/api/log/' + encodeURIComponent(entryId), upd);
+  } catch (err) {
+    await showSaveError(err, 'The count was not added to the campaign.');
+    return;
+  }
   load();
 }
 
@@ -932,8 +932,12 @@ async function saveTally() {
     'ce-conditions': $('tConditions').value.trim(),
     'ce-notes': notes ? notes + ' ' + timeNote : timeNote
   };
-  var res = await fetch('/api/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry) });
-  if (!res.ok) { appDialog('The count could not be saved. Your tally is kept — try again.', 'Not saved'); return; }
+  try {
+    await apiSend('POST', '/api/log', entry);
+  } catch (err) {
+    await showSaveError(err, 'The count was not saved. Your tally is kept.');
+    return;
+  }
   tally = null;
   storeTally();
   $('tConditions').value = '';

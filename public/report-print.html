@@ -4,6 +4,7 @@
 <title>PWD 888 - Annual Report</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <script src="/store.js"></script>
+<script src="/ui.js"></script>
 <link rel="stylesheet" href="/print-shared.css">
 </head><body>
 <div class="print-btn-bar no-print">
@@ -54,13 +55,6 @@ function renderLogEntries(entries, propertyImages, routes) {
       return pt;
     }
     return e.type;
-  }
-
-  function fmtDate(s) {
-    if (!s) return '';
-    var d = new Date(s);
-    var months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    return months[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear();
   }
 
   function fmtEighths(v) {

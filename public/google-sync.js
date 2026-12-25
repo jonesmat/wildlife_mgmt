@@ -460,9 +460,7 @@
         state === 'error' ? 8000 : 2500);
     }
   }
-  function esc(s) {
-    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  }
+  var esc = window.escHtml; // ui.js loads before this file on every page
 
   // ── Conflict diff ──
   // Human summary of how the two archives differ, so the conflict dialog can

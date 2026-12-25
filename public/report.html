@@ -7,6 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <script src="/theme.js"></script>
 <script src="/store.js"></script>
+<script src="/ui.js"></script>
 <link rel="stylesheet" href="/form-shared.css">
 <script src="/google-sync.js"></script>
 <script src="/spa.js"></script>
@@ -234,10 +235,11 @@ async function saveData() {
   } catch (e) { ok = false; }
   // The page may have been left while the save was in flight.
   const ind = document.getElementById('savedIndicator');
-  if (!ind) return;
+  if (!ind) return ok;
   ind.textContent = ok ? 'Saved' : 'Save failed — try again';
   ind.style.color = ok ? '' : '#ffd2d2';
   if (ok) setTimeout(() => { if (ind.textContent === 'Saved') ind.textContent = ''; }, 2000);
+  return ok;
 }
 
 // ── Update report from Activity Log ──
@@ -446,7 +448,11 @@ async function updateFromLog() {
   });
 
   populateForm(reportData);
-  await saveData();
+  if (!(await saveData())) {
+    showUpdateDialog('The report was not saved',
+      ['The Activity Log updates are filled in on this page but could not be saved. Press Save to try again before leaving.']);
+    return;
+  }
   if (changes.length) {
     showUpdateDialog('Updated from ' + entries.length + ' Activity Log entries', changes);
   } else {
@@ -517,7 +523,7 @@ async function loadLogEntries() {
 
   var body = document.getElementById('logEntriesBody');
   if (!entries.length) {
-    body.innerHTML = '<div style="color:#999;font-style:italic">No log entries for ' + year + '. <a href="/activity" target="_blank" rel="noopener">Add entries in the Activity Log.</a></div>';
+    body.innerHTML = '<div style="color:#999;font-style:italic">No log entries for ' + escHtml(year) + '. <a href="/activity" target="_blank" rel="noopener">Add entries in the Activity Log.</a></div>';
     return;
   }
 
@@ -555,7 +561,7 @@ function renderLogEntries() {
     var entriesHtml = groupEntries.map(function(e) {
       var included = excluded.indexOf(e.id) === -1;
       var title = entryTitle(e);
-      var dt = formatDatetime(e.datetime);
+      var dt = fmtDateShort(e.datetime);
       var details = entryDetailLines(e);
       var photosHtml = '';
       if (e.photos && e.photos.length) {
@@ -588,7 +594,7 @@ function renderLogEntries() {
         '<div style="background:#f5f8f5;padding:8px 12px;display:flex;align-items:center;gap:10px">' +
           '<input type="checkbox"' + (included ? ' checked' : '') + ' onchange="toggleEntry(\'' + sanFn(e.id) + '\', this.checked)" style="margin:0;cursor:pointer;width:16px;height:16px">' +
           '<span style="font-weight:600;font-size:0.9rem;flex:1">' + escHtml(title) + '</span>' +
-          '<span style="font-size:0.78rem;color:#777">' + dt + '</span>' +
+          '<span style="font-size:0.78rem;color:#777">' + escHtml(dt) + '</span>' +
         '</div>' +
         (details || photosHtml || locHtml ? '<div style="padding:8px 12px;font-size:0.86rem">' + details + locHtml + photosHtml + '</div>' : '') +
       '</div>';
@@ -732,24 +738,11 @@ function entryDetailLines(e) {
   }).join('');
 }
 
-function formatDatetime(s) {
-  if (!s) return '';
-  try {
-    var d = new Date(s);
-    return d.toLocaleDateString('en-US', { month:'short', day:'numeric' });
-  } catch(err) { return s; }
-}
-
 function fmtEighths(v) {
   var whole = Math.floor(v + 1e-9);
   var eighths = Math.round((v - whole) * 8);
   if (eighths === 8) { whole += 1; eighths = 0; }
   return eighths ? whole + ' ' + eighths + '/8' : String(whole);
-}
-
-function escHtml(s) {
-  if (!s) return '';
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 
 init();

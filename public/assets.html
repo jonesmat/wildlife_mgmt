@@ -7,6 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <script src="/theme.js"></script>
 <script src="/store.js"></script>
+<script src="/ui.js"></script>
 <script src="/dialog.js"></script>
 <link rel="stylesheet" href="/form-shared.css">
 <style>
@@ -185,24 +186,6 @@ var EQUIP_CATEGORIES = {
 
 function catIcon(c) { return INFRA_CATEGORIES[c] || EQUIP_CATEGORIES[c] || '🔧'; }
 
-function escHtml(s) {
-  if (!s) return '';
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-}
-function escAttr(s) {
-  if (!s) return '';
-  return String(s).replace(/[&<>"']/g, function(c) {
-    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-  });
-}
-
-function fmtDate(s) {
-  if (!s) return '';
-  try {
-    return new Date(s).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-  } catch (e) { return s; }
-}
-
 function categoryOptions(selected) {
   function opts(map) {
     return Object.keys(map).map(function(c) {
@@ -240,12 +223,17 @@ function assetEntries(assetId) {
     .sort(function(a, b) { return (a.datetime || '') < (b.datetime || '') ? 1 : -1; }); // newest first
 }
 
-// Days since the most recent linked maintenance entry, or null
+// Days since the most recent linked maintenance entry, or null. Counted in
+// calendar days, so yesterday's service is "1 day ago" at any hour today.
 function daysSinceService(assetId) {
   var list = assetEntries(assetId);
   if (!list.length) return null;
-  var last = list[0].datetime;
-  return Math.max(0, Math.floor((Date.now() - new Date(last).getTime()) / 86400000));
+  var last = parseDate(list[0].datetime);
+  if (!last) return null;
+  last.setHours(0, 0, 0, 0);
+  var today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.max(0, Math.round((today - last) / 86400000));
 }
 
 function serviceChip(assetId) {
@@ -305,14 +293,14 @@ function render() {
     var meta = escHtml(a.category) +
       (a.location ? ' · ' + escHtml(a.location) : '') +
       (a.loc ? ' · 📍 pinned on map' : '') +
-      (a.acquired ? ' · since ' + fmtDate(a.acquired) : '');
+      (a.acquired ? ' · since ' + escHtml(fmtDate(a.acquired)) : '');
 
     var history = linked.slice(0, 5).map(function(e) {
       return '<div class="ah-item">' +
-        '<span class="ah-date">' + fmtDate(e.datetime) + '</span>' +
+        '<span class="ah-date">' + escHtml(fmtDate(e.datetime)) + '</span>' +
         '<span class="ah-title">' + escHtml(e['ma-action'] || e['ma-item'] || 'Maintenance') +
           (e['ma-notes'] ? ' — ' + escHtml(String(e['ma-notes']).slice(0, 80)) : '') + '</span>' +
-        '<a class="ah-link" href="/activity#entry-' + e.id + '">view</a>' +
+        '<a class="ah-link" href="/activity#entry-' + sanFn(e.id) + '">view</a>' +
       '</div>';
     }).join('');
     if (linked.length > 5) {
@@ -400,7 +388,7 @@ function renderReminders() {
     }
     var asset = assetNameById(r.assetId);
     return '<div class="ah-item">' +
-      '<span class="ah-date">' + (r.date ? fmtDate(r.date + 'T00:00') : '—') + '</span>' +
+      '<span class="ah-date">' + (r.date ? escHtml(fmtDate(r.date)) : '—') + '</span>' +
       '<span class="ah-title">' + escHtml(r.text) + (asset ? ' <span style="color:#999">· ' + escHtml(asset) + '</span>' : '') + '</span>' +
       due +
       '<button class="btn btn-secondary" style="font-size:0.74rem;padding:3px 10px" onclick="editReminder(\'' + sanFn(r.id) + '\')">Edit</button>' +
@@ -450,15 +438,13 @@ async function saveReminder() {
     appDialog('A reminder needs both a description and a date.');
     return;
   }
-  var body = JSON.stringify({ text: text, date: date, assetId: document.getElementById('remAssetId').value });
-  if (editingReminderId) {
-    await fetch('/api/reminders/' + editingReminderId, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: body
-    });
-  } else {
-    await fetch('/api/reminders', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body
-    });
+  var body = { text: text, date: date, assetId: document.getElementById('remAssetId').value };
+  try {
+    if (editingReminderId) await apiSend('PUT', '/api/reminders/' + editingReminderId, body);
+    else await apiSend('POST', '/api/reminders', body);
+  } catch (err) {
+    await showSaveError(err, 'The reminder was not saved.');
+    return;
   }
   hideNewReminder();
   load();
@@ -467,7 +453,12 @@ async function saveReminder() {
 async function deleteReminder(id) {
   var r = reminders.find(function(x) { return x.id === id; });
   if (!(await appConfirm(r ? '“' + r.text + '”' : '', 'Delete this reminder?', 'Delete'))) return;
-  await fetch('/api/reminders/' + id, { method: 'DELETE' });
+  try {
+    await apiSend('DELETE', '/api/reminders/' + id);
+  } catch (err) {
+    await showSaveError(err, 'The reminder was not deleted.');
+    return;
+  }
   load();
 }
 
@@ -485,16 +476,18 @@ function hideNewAsset() {
 async function createAsset() {
   var name = document.getElementById('newName').value.trim();
   if (!name) return;
-  await fetch('/api/assets', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  try {
+    await apiSend('POST', '/api/assets', {
       name: name,
       category: document.getElementById('newCategory').value,
       location: document.getElementById('newLocation').value.trim(),
       acquired: document.getElementById('newAcquired').value,
       notes: document.getElementById('newNotes').value.trim()
-    })
-  });
+    });
+  } catch (err) {
+    await showSaveError(err, 'The asset was not saved.');
+    return;
+  }
   ['newName', 'newLocation', 'newAcquired', 'newNotes'].forEach(function(id) {
     document.getElementById(id).value = '';
   });
@@ -508,23 +501,30 @@ function toggleEdit(id) {
 }
 
 async function saveEdit(id) {
-  await fetch('/api/assets/' + id, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  try {
+    await apiSend('PUT', '/api/assets/' + id, {
       name: document.getElementById('editName-' + id).value.trim() || 'Unnamed Asset',
       category: document.getElementById('editCategory-' + id).value,
       location: document.getElementById('editLocation-' + id).value.trim(),
       acquired: document.getElementById('editAcquired-' + id).value,
       notes: document.getElementById('editNotes-' + id).value.trim(),
       status: document.getElementById('editStatus-' + id).value
-    })
-  });
+    });
+  } catch (err) {
+    await showSaveError(err, 'The asset was not saved.');
+    return;
+  }
   load();
 }
 
 async function deleteAsset(id) {
   if (!(await appConfirm('Linked maintenance entries are kept, just unlinked.', 'Delete this asset?', 'Delete'))) return;
-  await fetch('/api/assets/' + id, { method: 'DELETE' });
+  try {
+    await apiSend('DELETE', '/api/assets/' + id);
+  } catch (err) {
+    await showSaveError(err, 'The asset was not deleted.');
+    return;
+  }
   load();
 }
 
@@ -577,19 +577,23 @@ function pinMapClick(ev) {
 }
 
 async function savePin() {
-  await fetch('/api/assets/' + pinAssetId, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ loc: pinLoc })
-  });
+  try {
+    await apiSend('PUT', '/api/assets/' + pinAssetId, { loc: pinLoc });
+  } catch (err) {
+    await showSaveError(err, 'The map pin was not saved.');
+    return;
+  }
   closePinPicker();
   load();
 }
 
 async function clearPin() {
-  await fetch('/api/assets/' + pinAssetId, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ loc: null })
-  });
+  try {
+    await apiSend('PUT', '/api/assets/' + pinAssetId, { loc: null });
+  } catch (err) {
+    await showSaveError(err, 'The map pin was not removed.');
+    return;
+  }
   closePinPicker();
   load();
 }
@@ -605,7 +609,8 @@ document.getElementById('pinOverlay').addEventListener('click', function(ev) {
 // spaListen: removed again when this page is left (see spa.js). The fallback
 // covers a tab opened before spa.js had it.
 (window.spaListen || function(t, type, fn) { t.addEventListener(type, fn); })(document, 'keydown', function(ev) {
-  if (ev.key === 'Escape') closePinPicker();
+  // Escape that dismisses a "not saved" message must not also drop the pin
+  if (ev.key === 'Escape' && !document.querySelector('.app-dialog-overlay')) closePinPicker();
 });
 
 load();

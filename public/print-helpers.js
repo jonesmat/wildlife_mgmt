@@ -12,10 +12,7 @@ function fieldMulti(label, value) {
   return `<div class="field"><label>${label}</label><div class="multiline">${esc(value) || '&nbsp;'}</div></div>`;
 }
 
-function esc(v) {
-  if (!v) return '';
-  return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-}
+var esc = escHtml; // short name for the print templates; ui.js must load first
 
 function cbItem(label, checked) {
   return `<div class="cb">${cb(checked)} ${esc(label)}</div>`;
