@@ -244,10 +244,7 @@
     return HELP.hasOwnProperty(k) ? k : null;
   }
 
-  function esc(s) {
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  }
+  var esc = window.escHtml; // ui.js loads before this file on every page
 
   // Inject the shared wizard stylesheet once (it carries an id so the SPA
   // router keeps it across soft navigations). Used by the page-help button and

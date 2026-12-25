@@ -8,6 +8,7 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <script src="/theme.js"></script>
 <script src="/store.js"></script>
+<script src="/ui.js"></script>
 <script src="/dialog.js"></script>
 <script src="/google-sync.js"></script>
 <script src="/spa.js"></script>
@@ -409,12 +410,7 @@
 
 <script>
   function fmtEdited(iso) {
-    if (!iso) return '';
-    try {
-      return 'Edited ' + new Date(iso).toLocaleDateString('en-US', {
-        year: 'numeric', month: 'short', day: 'numeric'
-      });
-    } catch (e) { return ''; }
+    return iso ? 'Edited ' + fmtDate(iso) : '';
   }
 
   async function loadYears() {
@@ -441,11 +437,6 @@
   }
 
   // ── Trophy board ──
-  function escHtml(s) {
-    if (!s) return '';
-    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  }
-
   function fmtEighths(v) {
     var whole = Math.floor(v + 1e-9);
     var eighths = Math.round((v - whole) * 8);
@@ -463,13 +454,6 @@
     'Census': 'Census', 'Supplemental Water': 'Water', 'Supplemental Food': 'Food',
     'Supplemental Shelter': 'Shelter'
   };
-
-  var MONTHS_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  function fmtEntryDate(dt) {
-    // datetime is 'YYYY-MM-DD...' — format from the string to avoid TZ shifts
-    var mo = parseInt(dt.slice(5, 7), 10);
-    return (MONTHS_SHORT[mo - 1] || '') + ' ' + parseInt(dt.slice(8, 10), 10);
-  }
 
   function renderPracticeRing(entries) {
     var year = String(new Date().getFullYear());
@@ -511,8 +495,9 @@
     var chips = PRACTICES.map(function(p) {
       var s = stats[p];
       if (s.count > 0) {
+        // Only the day part of the datetime, so no time zone can shift it
         return '<span class="practice-chip done" title="' + s.count + ' entr' + (s.count === 1 ? 'y' : 'ies') +
-          ' this year · last ' + fmtEntryDate(s.last) + '">✓ ' + PRACTICE_LABELS[p] +
+          ' this year · last ' + escAttr(fmtDateShort(s.last.slice(0, 10))) + '">✓ ' + PRACTICE_LABELS[p] +
           ' <span class="chip-count">· ' + s.count + '</span></span>';
       }
       return '<span class="practice-chip todo" title="Nothing logged in ' + year + ' — click to start an entry"' +
@@ -575,7 +560,7 @@
     if (nSpecies > 1) facts.push('🐾 <strong>' + nSpecies + ' species</strong> documented this year');
     if (invested) facts.push('💰 <strong>$' + Math.round(invested).toLocaleString() + '</strong> invested in the habitat');
     if (rain) facts.push('🌧️ <strong>' + (Math.round(rain * 10) / 10) + ' inches</strong> of rain in the gauge');
-    if (photos) facts.push('📷 <strong>' + photos + '</strong> photos captured');
+    if (photos) facts.push('📷 <strong>' + escHtml(photos) + '</strong> photos captured');
     if (!facts.length) return '';
     return '<div class="trophy-title">🌿 ' + year + ' on the Ranch</div>' +
       '<div class="trophy-subtitle">A year of stewardship worth celebrating</div>' +
@@ -633,9 +618,10 @@
           : '<div class="trophy-photo-empty">🦌</div>';
         var mode = (e['hv-bc-mode'] === 'Non-Typical') ? 'Non-Typical' : 'Typical';
         var name = (e['hv-points'] ? e['hv-points'] + '-Point ' : '') + 'Whitetail';
-        var detail = fmtEighths(net) + ' B&amp;C ' + mode + '<br>' + (e.datetime || '').slice(0, 4) +
+        var detail = fmtEighths(net) + ' B&amp;C ' + mode + '<br>' + escHtml((e.datetime || '').slice(0, 4)) +
           (e['hv-hunter'] ? ' &middot; Taken by ' + escHtml(e['hv-hunter']) : '');
-        return '<div class="trophy-card" onclick="spaGo(\'/activity#entry-' + e.id + '\')">' +
+        return '<div class="trophy-card" data-entry-id="' + escAttr(e.id) + '"' +
+          ' onclick="spaGo(\'/activity#entry-\' + this.getAttribute(\'data-entry-id\'))">' +
           photo +
           '<div class="trophy-body">' +
             '<div class="trophy-name">' + escHtml(name) + '</div>' +
@@ -730,10 +716,6 @@
     return new Date(+p[0], +p[1] - 1, +p[2]);
   }
 
-  function calFmtMD(d) {
-    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  }
-
   // Where an event stands relative to today; annual events roll forward
   function calItemState(ev) {
     var today = new Date();
@@ -756,7 +738,7 @@
     return {
       dateless: false, active: active, past: past, days: days,
       sortTime: start.getTime(),
-      dateLabel: calFmtMD(start) + (ev.end_date ? ' – ' + calFmtMD(end) : '')
+      dateLabel: fmtDateShort(start) + (ev.end_date ? ' – ' + fmtDateShort(end) : '')
     };
   }
 
@@ -791,12 +773,6 @@
   }
 
   // ── Dismiss & snooze ──
-  function escAttr(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
-
   function calKey(group, ev) {
     return group + '|' + ev.name + '|' + (ev.start_date || '');
   }
@@ -812,17 +788,26 @@
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
   }
 
-  function saveCalState() {
-    fetch('/api/settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ calendarState: calState })
+  // Save one event's dismiss/snooze state (null clears it). calState only
+  // changes once the save has succeeded; resolves false (after telling the
+  // user) when it hasn't. Each save sends the whole map, so they run one at a
+  // time — otherwise two quick taps would overwrite each other.
+  var calStateSaves = Promise.resolve();
+  function setCalState(key, value, failMsg) {
+    calStateSaves = calStateSaves.then(async function() {
+      var next = Object.assign({}, calState);
+      if (value) next[key] = value;
+      else delete next[key];
+      try { await apiSend('POST', '/api/settings', { calendarState: next }); }
+      catch (err) { await showSaveError(err, failMsg); return false; }
+      calState = next;
+      return true;
     });
+    return calStateSaves;
   }
 
-  function dismissEvent(key) {
-    calState[key] = { dismissed: true };
-    saveCalState();
+  async function dismissEvent(key) {
+    if (!(await setCalState(key, { dismissed: true }, 'The event was not dismissed.'))) return;
     // Keep the row visible (faded) for 5 seconds so it can be restored
     if (dismissingKeys[key]) clearTimeout(dismissingKeys[key]);
     dismissingKeys[key] = setTimeout(function() {
@@ -832,19 +817,17 @@
     renderSeasonCalendar();
   }
 
-  function restoreEvent(key) {
+  async function restoreEvent(key) {
+    if (!(await setCalState(key, null, 'The event was not restored.'))) return;
     if (dismissingKeys[key]) {
       clearTimeout(dismissingKeys[key]);
       delete dismissingKeys[key];
     }
-    delete calState[key];
-    saveCalState();
     renderSeasonCalendar();
   }
 
-  function cancelSnooze(key) {
-    delete calState[key];
-    saveCalState();
+  async function cancelSnooze(key) {
+    if (!(await setCalState(key, null, 'The snooze was not cancelled.'))) return;
     renderSeasonCalendar();
   }
 
@@ -869,13 +852,12 @@
     return d;
   }
 
-  function snoozeChoice(code, before) {
+  async function snoozeChoice(code, before) {
     if (!snoozeTarget) return;
     var until = before
       ? addDuration(new Date(snoozeTarget.startTime), code, -1) // until N before the event
       : addDuration(calTodayMid(), code, 1);                    // until N from now
-    calState[snoozeTarget.key] = { snoozeUntil: toISODate(until) };
-    saveCalState();
+    if (!(await setCalState(snoozeTarget.key, { snoozeUntil: toISODate(until) }, 'The event was not snoozed.'))) return;
     closeSnoozeModal();
     renderSeasonCalendar();
   }
@@ -909,7 +891,7 @@
       if (mode === 'dismissing') extraClass = (extraClass || '') + ' dismissing';
       else extraClass = (extraClass || '') + ' past';
     } else if (mode === 'snoozed') {
-      var untilLabel = calFmtMD(calParseDate(item.snoozeUntil));
+      var untilLabel = fmtDateShort(calParseDate(item.snoozeUntil));
       right = '<span class="cal-due">snoozed until ' + untilLabel + '</span>' +
         '<button class="btn btn-secondary btn-sm" style="padding:5px 12px;font-size:0.78rem" data-cal-action="cancelSnooze"' + keyAttr + '>Cancel snooze</button>';
     }
@@ -925,7 +907,7 @@
         return '<span class="cal-tag eco">' + escHtml(calPretty(r)) + '</span>';
       }).join('');
     return '<div class="cal-row' + (mode === 'normal' && st.past ? ' past' : '') + (extraClass || '') + '">' +
-      '<span class="cal-icon">' + (ev.emoji || '📅') + '</span>' +
+      '<span class="cal-icon">' + escHtml(ev.emoji || '📅') + '</span>' +
       '<span class="cal-date">' + st.dateLabel + '</span>' +
       '<span class="cal-info">' +
         '<div class="cal-title">' + escHtml(ev.name) + link + '</div>' +
@@ -951,7 +933,7 @@
     var assetName = calAssetName(r.assetId);
     return '<div class="cal-row' + (days <= 0 ? ' next' : '') + '">' +
       '<span class="cal-icon">⏰</span>' +
-      '<span class="cal-date">' + calFmtMD(calParseDate(r.date)) + '</span>' +
+      '<span class="cal-date">' + fmtDateShort(calParseDate(r.date)) + '</span>' +
       '<span class="cal-info">' +
         '<div class="cal-title">' + escHtml(r.text) + '</div>' +
         (assetName ? '<div class="cal-desc">' + escHtml(assetName) + '</div>' : '') +
@@ -990,10 +972,8 @@
 
   async function rescheduleReminder(date) {
     if (!completeTarget) return;
-    await fetch('/api/reminders/' + completeTarget, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ date: date })
-    });
+    try { await apiSend('PUT', '/api/reminders/' + completeTarget, { date: date }); }
+    catch (err) { await showSaveError(err, 'The reminder was not rescheduled.'); return; }
     closeCompleteModal();
     await reloadReminders();
   }
@@ -1008,7 +988,8 @@
   async function completeForever() {
     if (!completeTarget) return;
     if (!(await appConfirm('The reminder is removed for good — it won\'t come back on any date.', 'Stop reminding?', 'Delete'))) return;
-    await fetch('/api/reminders/' + completeTarget, { method: 'DELETE' });
+    try { await apiSend('DELETE', '/api/reminders/' + completeTarget); }
+    catch (err) { await showSaveError(err, 'The reminder was not deleted.'); return; }
     closeCompleteModal();
     await reloadReminders();
   }
@@ -1050,20 +1031,15 @@
     }
     var endDate = document.getElementById('evEndDate').value;
     if (endDate && endDate < date) endDate = '';
-    var body = JSON.stringify({
+    var body = {
       name: name, date: date, endDate: endDate,
       annual: document.getElementById('evAnnual').checked,
       details: document.getElementById('evDetails').value.trim()
-    });
-    if (editingEventId) {
-      await fetch('/api/custom-events/' + editingEventId, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: body
-      });
-    } else {
-      await fetch('/api/custom-events', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body
-      });
-    }
+    };
+    try {
+      if (editingEventId) await apiSend('PUT', '/api/custom-events/' + editingEventId, body);
+      else await apiSend('POST', '/api/custom-events', body);
+    } catch (err) { await showSaveError(err, 'The event was not saved.'); return; }
     closeEventModal();
     await reloadCustomEvents();
   }
@@ -1071,7 +1047,8 @@
   async function deleteCustomEvent() {
     if (!editingEventId) return;
     if (!(await appConfirm('This removes the event from the Season Calendar.', 'Delete this event?', 'Delete'))) return;
-    await fetch('/api/custom-events/' + editingEventId, { method: 'DELETE' });
+    try { await apiSend('DELETE', '/api/custom-events/' + editingEventId); }
+    catch (err) { await showSaveError(err, 'The event was not deleted.'); return; }
     closeEventModal();
     await reloadCustomEvents();
   }
@@ -1185,7 +1162,7 @@
     }
 
     var windowLabel = '<span style="font-size:0.76rem;color:#888;align-self:center">' +
-      (coversAll ? 'showing all events' : 'showing through ' + calFmtMD(new Date(windowEnd))) + '</span>';
+      (coversAll ? 'showing all events' : 'showing through ' + fmtDateShort(new Date(windowEnd))) + '</span>';
 
     var footer = '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">' +
       (!coversAll
@@ -1268,6 +1245,9 @@
   // firing on other pages. (The fallback covers a tab that was opened before
   // spa.js gained spaListen and soft-navigated to this newer page.)
   (window.spaListen || function(t, type, fn) { t.addEventListener(type, fn); })(document, 'keydown', function(ev) {
+    // Escape on a message shown over a modal dismisses only the message, so a
+    // failed save doesn't take what was typed with it
+    if (document.querySelector('.app-dialog-overlay')) return;
     if (ev.key === 'Escape') { closeSnoozeModal(); closeCompleteModal(); closeEventModal(); }
   });
 

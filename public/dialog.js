@@ -24,9 +24,7 @@
     '.app-dialog-cancel:hover{background:#d0e4d0}';
   document.head.appendChild(style);
 
-  function esc(s) {
-    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  }
+  var esc = window.escHtml; // ui.js loads before this file on every page
 
   function buildDialog(message, title, opts) {
     return new Promise(function(resolve) {

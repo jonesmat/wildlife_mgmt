@@ -7,6 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <script src="/theme.js"></script>
 <script src="/store.js"></script>
+<script src="/ui.js"></script>
 <script src="/dialog.js"></script>
 <script src="/photo-source.js"></script>
 <script src="/version.js"></script>
@@ -927,13 +928,6 @@ async function load() {
   render();
 }
 
-function fmtDate(iso) {
-  if (!iso) return '';
-  try {
-    return new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-  } catch (e) { return iso; }
-}
-
 function render() {
   var area = document.getElementById('currentImageArea');
   var current = null;
@@ -947,9 +941,9 @@ function render() {
     area.innerHTML =
       '<div class="current-image-wrap">' +
         '<span class="current-tag">Current</span>' +
-        '<img src="/property-images/' + current.filename + '" alt="Property image">' +
+        '<img src="/property-images/' + sanFn(current.filename) + '" alt="Property image">' +
       '</div>' +
-      '<div class="image-meta">Uploaded ' + fmtDate(current.uploadedAt) +
+      '<div class="image-meta">Uploaded ' + escHtml(fmtDate(current.uploadedAt)) +
         (current.name ? ' &middot; ' + escHtml(current.name) : '') + '</div>';
   }
 
@@ -965,7 +959,7 @@ function render() {
     return '<div class="past-card">' +
       '<img ' + propThumbAttr(img.filename) + ' alt="">' +
       '<div class="past-body">' +
-        '<div class="past-date">Uploaded ' + fmtDate(img.uploadedAt) + '</div>' +
+        '<div class="past-date">Uploaded ' + escHtml(fmtDate(img.uploadedAt)) + '</div>' +
         '<button class="btn btn-secondary" style="font-size:0.78rem;padding:5px 12px" onclick="activate(\'' + sanFn(img.id) + '\')">Use This Image</button>' +
       '</div>' +
     '</div>';
@@ -1030,7 +1024,7 @@ function uploadImage(fileList) {
       await postPropertyImage(upload);
     } catch (err) {
       status.textContent = '';
-      appDialog('Upload failed: ' + err.message);
+      showSaveError(err, 'The property image was not saved.');
     }
   };
   reader.readAsDataURL(file);
@@ -1039,13 +1033,7 @@ function uploadImage(fileList) {
 async function postPropertyImage(upload, realign) {
   var body = Object.assign({}, upload);
   if (realign) body.realign = realign;
-  var resp = await fetch('/api/property-images', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
-  });
-  if (!resp.ok) throw new Error('HTTP ' + resp.status);
-  var res = await resp.json();
+  var res = await apiSend('POST', '/api/property-images', body); // callers report a failure
   await load();
   loadRoutes();
   loadPois();
@@ -1302,7 +1290,7 @@ async function acceptAlign() {
         (mv.kept ? '; ' + mv.kept + ' stayed on the previous image.' : '.'));
     }
   } catch (err) {
-    appDialog('Upload failed: ' + err.message);
+    showSaveError(err, 'The property image was not saved.');
   } finally {
     btn.disabled = false;
   }
@@ -1315,16 +1303,9 @@ function propThumbAttr(filename) {
 }
 
 async function activate(id) {
-  await fetch('/api/property-images/' + id + '/activate', { method: 'POST' });
+  try { await apiSend('POST', '/api/property-images/' + id + '/activate'); }
+  catch (err) { showSaveError(err, 'The current property image was not changed.'); return; }
   load();
-}
-
-function escHtml(s) {
-  if (!s) return '';
-  // Escapes quotes too, so the result is safe inside double-quoted attributes
-  // (e.g. data-value="...") as well as in element text.
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
-    .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 
 // ── Pane switching ──
@@ -1356,20 +1337,27 @@ var initialPane = location.hash.slice(1);
 if (PANES.indexOf(initialPane) !== -1 && initialPane !== 'property') showPane(initialPane);
 
 // ── Photo settings ──
+var savedPhotoQuality = 'balanced'; // what the dropdown goes back to if a save fails
+
 async function loadPhotoSetting() {
   try {
     var s = await (await fetch('/api/settings')).json();
-    document.getElementById('photoQuality').value = s.photoQuality || 'balanced';
+    savedPhotoQuality = s.photoQuality || 'balanced';
+    document.getElementById('photoQuality').value = savedPhotoQuality;
   } catch (e) { /* default stays selected */ }
 }
 
 async function savePhotoSetting() {
   var status = document.getElementById('photoSettingStatus');
-  await fetch('/api/settings', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ photoQuality: document.getElementById('photoQuality').value })
-  });
+  var select = document.getElementById('photoQuality');
+  var quality = select.value;
+  try { await apiSend('POST', '/api/settings', { photoQuality: quality }); }
+  catch (err) {
+    select.value = savedPhotoQuality;
+    showSaveError(err, 'The photo quality setting was not saved.');
+    return;
+  }
+  savedPhotoQuality = quality;
   status.textContent = 'Saved';
   setTimeout(function() { status.textContent = ''; }, 2000);
 }
@@ -1388,7 +1376,9 @@ async function loadCalendarPane() {
     var events = 0;
     (cal.groups || []).forEach(function(g) { events += (g.events || []).length; });
     var imported = cal._importedAt || cal.meta.generated;
-    var ageDays = imported ? Math.floor((Date.now() - new Date(imported).getTime()) / 86400000) : null;
+    var importedDate = parseDate(imported);
+    // Not below 0: a date-only value reads as noon, which may still be ahead today
+    var ageDays = importedDate ? Math.max(0, Math.floor((Date.now() - importedDate.getTime()) / 86400000)) : null;
     var stale = (ageDays !== null && ageDays > 274)
       ? '<div style="font-size:0.82rem;color:#8b1a1a;background:#fdf0ef;border:1px solid #e8c2bd;border-radius:6px;padding:7px 11px;margin-top:8px">⚠️ Imported over 9 months ago — new season dates are likely missing. Generate a fresh calendar with the AI instructions below and re-import.</div>'
       : '';
@@ -1397,7 +1387,7 @@ async function loadCalendarPane() {
       'Season ' + escHtml(cal.meta.season_year || '?') +
       (cal.meta.generated ? ' &middot; generated ' + escHtml(cal.meta.generated) : '') +
       (imported ? ' &middot; imported ' + escHtml(String(imported).slice(0, 10)) + (ageDays !== null ? ' (' + ageDays + ' days ago)' : '') : '') + '<br>' +
-      (cal.groups || []).length + ' groups &middot; ' + events + ' events' +
+      (cal.groups || []).length + ' groups &middot; ' + escHtml(events) + ' events' +
       (cal.meta.disclaimer ? '<div style="font-size:0.78rem;color:#888;margin-top:6px">' + escHtml(cal.meta.disclaimer) + '</div>' : '') +
       stale;
     removeBtn.style.display = '';
@@ -1437,7 +1427,7 @@ async function renderCalFilters(cal) {
         var checked = (hidden || []).indexOf(v) === -1;
         return '<label style="font-size:0.84rem;display:flex;align-items:center;gap:5px;cursor:pointer">' +
           '<input type="checkbox" class="cal-filter-cb" data-kind="' + kind + '" data-value="' + escHtml(v) + '"' +
-          (checked ? ' checked' : '') + ' onchange="calFilterChanged()"> ' + escHtml(calPretty(v)) + '</label>';
+          (checked ? ' checked' : '') + ' onchange="calFilterChanged(this)"> ' + escHtml(calPretty(v)) + '</label>';
       }).join('') +
       '</div></div>';
   }
@@ -1455,7 +1445,7 @@ async function renderCalFilters(cal) {
   section.style.display = '';
 }
 
-async function calFilterChanged() {
+async function calFilterChanged(box) {
   var filters = { hiddenEcoregions: [], hiddenSpecies: [], hiddenTypes: [] };
   document.querySelectorAll('.cal-filter-cb').forEach(function(cb) {
     if (cb.checked) return;
@@ -1464,11 +1454,11 @@ async function calFilterChanged() {
     else if (cb.getAttribute('data-kind') === 'species') filters.hiddenSpecies.push(v);
     else filters.hiddenTypes.push(v);
   });
-  await fetch('/api/settings', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ calendarFilters: filters })
-  });
+  try { await apiSend('POST', '/api/settings', { calendarFilters: filters }); }
+  catch (err) {
+    box.checked = !box.checked; // show what is still stored
+    showSaveError(err, 'The calendar filter was not saved.');
+  }
 }
 
 function calFilePicked(input) {
@@ -1503,7 +1493,8 @@ function calFilePicked(input) {
 
 async function removeCalendar() {
   if (!(await appConfirm('The home page will go back to the built-in starter calendar with approximate dates.', 'Remove imported calendar?', 'Remove'))) return;
-  await fetch('/api/calendar', { method: 'DELETE' });
+  try { await apiSend('DELETE', '/api/calendar'); }
+  catch (err) { showSaveError(err, 'The imported calendar was not removed.'); return; }
   loadCalendarPane();
 }
 
@@ -1529,7 +1520,7 @@ async function loadRainfallPane() {
     el.innerHTML =
       '<strong>' + escHtml(rh.region || 'Imported rainfall history') + '</strong><br>' +
       rh.monthly.length + ' station-months &middot; ' +
-      (yearList.length ? yearList[0] + '–' + yearList[yearList.length - 1] : '') +
+      (yearList.length ? escHtml(yearList[0] + '–' + yearList[yearList.length - 1]) : '') +
       (rh.source ? '<div style="font-size:0.78rem;color:#888;margin-top:6px">' + escHtml(rh.source) + '</div>' : '');
     removeBtn.style.display = '';
   } else {
@@ -1570,7 +1561,8 @@ function rainFilePicked(input) {
 
 async function removeRainfall() {
   if (!(await appConfirm('Your own rain-gauge entries are kept — only the imported regional history is removed.', 'Remove imported rainfall history?', 'Remove'))) return;
-  await fetch('/api/rainfall', { method: 'DELETE' });
+  try { await apiSend('DELETE', '/api/rainfall'); }
+  catch (err) { showSaveError(err, 'The imported rainfall history was not removed.'); return; }
   loadRainfallPane();
 }
 
@@ -1696,10 +1688,11 @@ async function scaleArchiveImages(archive, statusEl) {
 }
 
 // What "Clear current data, then restore backup" is about to delete, or ''
-// when this device holds nothing yet.
+// when this device holds nothing yet. null when the data couldn't be read —
+// which must not be taken to mean there is nothing to lose.
 async function currentDataSummary() {
   var resp = await fetch('/api/data');
-  if (!resp.ok) return '';
+  if (!resp.ok) return null;
   var d = await resp.json();
   var parts = [];
   function add(n, one, many) { if (n) parts.push(n + ' ' + (n === 1 ? one : many)); }
@@ -1720,9 +1713,10 @@ async function runImport(mode) {
   var archive = pendingArchive;
   if (mode === 'replace') {
     var existing = await currentDataSummary();
-    if (existing) {
+    if (existing !== '') {
       var ok = await appConfirm(
-        'This deletes what is on this device now (' + existing + ') and puts the backup in its place.' +
+        'This deletes what is on this device now' + (existing ? ' (' + existing + ')' : '') +
+        ' and puts the backup in its place.' +
         (syncConnected() ? '\nWith Google Drive sync on, your other devices will follow at their next sync.' : '') +
         '\nIf you might want the current data again, cancel and use Export All Data first.',
         'Replace everything on this device?', 'Replace everything');
@@ -1860,7 +1854,7 @@ function renderRoutes() {
       preview +
       '<div style="flex:1">' +
         '<div style="font-weight:600;font-size:0.95rem;color:#1a4a1a">' + escHtml(r.name) + '</div>' +
-        '<div style="font-size:0.8rem;color:#777;margin-top:4px">' + r.points.length + ' points &middot; Created ' + fmtDate(r.createdAt) + '</div>' +
+        '<div style="font-size:0.8rem;color:#777;margin-top:4px">' + escHtml(r.points.length) + ' points &middot; Created ' + escHtml(fmtDate(r.createdAt)) + '</div>' +
         '<div style="display:flex;gap:8px;margin-top:10px">' +
           '<button class="btn btn-secondary" style="font-size:0.78rem;padding:5px 12px" onclick="startEditRoute(\'' + sanFn(r.id) + '\')">Edit</button>' +
           '<button class="btn btn-secondary" style="font-size:0.78rem;padding:5px 12px;color:#8b1a1a" onclick="deleteRoute(\'' + sanFn(r.id) + '\')">Delete</button>' +
@@ -1943,18 +1937,15 @@ function cancelDrawRoute() {
 async function saveRoute() {
   var name = document.getElementById('routeName').value.trim() || ('Route ' + (routes.length + 1));
   var savedRoute = null;
-  if (editingRouteId) {
-    await fetch('/api/routes/' + editingRouteId, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: name, points: drawPoints })
-    });
-  } else {
-    savedRoute = await (await fetch('/api/routes', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: name, imageId: currentId, points: drawPoints })
-    })).json();
+  try {
+    if (editingRouteId) {
+      await apiSend('PUT', '/api/routes/' + editingRouteId, { name: name, points: drawPoints });
+    } else {
+      savedRoute = await apiSend('POST', '/api/routes', { name: name, imageId: currentId, points: drawPoints });
+    }
+  } catch (err) {
+    showSaveError(err, 'The route was not saved.'); // the drawing stays open
+    return;
   }
   // Came here from a Census entry — return with the new route selected
   if (createRouteReturn && savedRoute) {
@@ -1967,7 +1958,8 @@ async function saveRoute() {
 
 async function deleteRoute(id) {
   if (!(await appConfirm('Census events that reference this route keep their route name.', 'Delete this route?'))) return;
-  await fetch('/api/routes/' + id, { method: 'DELETE' });
+  try { await apiSend('DELETE', '/api/routes/' + id); }
+  catch (err) { showSaveError(err, 'The route was not deleted.'); return; }
   loadRoutes();
 }
 
@@ -2088,18 +2080,20 @@ async function savePoi() {
     notes: document.getElementById('poiNotes').value.trim(),
     loc: poiLoc
   };
-  await fetch(editingPoiId ? '/api/pois/' + editingPoiId : '/api/pois', {
-    method: editingPoiId ? 'PUT' : 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
-  });
+  try {
+    await apiSend(editingPoiId ? 'PUT' : 'POST', editingPoiId ? '/api/pois/' + editingPoiId : '/api/pois', body);
+  } catch (err) {
+    showSaveError(err, 'The point of interest was not saved.'); // the editor stays open
+    return;
+  }
   cancelPoi();
   loadPois();
 }
 
 async function deletePoi(id) {
   if (!(await appConfirm('Activity Log entries that use this point keep its location.', 'Delete this point of interest?'))) return;
-  await fetch('/api/pois/' + id, { method: 'DELETE' });
+  try { await apiSend('DELETE', '/api/pois/' + id); }
+  catch (err) { showSaveError(err, 'The point of interest was not deleted.'); return; }
   loadPois();
 }
 

@@ -7,6 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <script src="/theme.js"></script>
 <script src="/store.js"></script>
+<script src="/ui.js"></script>
 <script src="/dialog.js"></script>
 <link rel="stylesheet" href="/form-shared.css">
 <style>
@@ -978,7 +979,7 @@ function searchChanged() {
 // computed title and the display date (so "162 3/8" or "Jun 9" hit too)
 function matchesSearch(e) {
   if (!searchTerm) return true;
-  var hay = [entryTitle(e), e.type, formatDatetime(e.datetime)];
+  var hay = [entryTitle(e), e.type, fmtDate(e.datetime)];
   Object.keys(e).forEach(function(k) {
     var v = e[k];
     if (typeof v === 'string' || typeof v === 'number') hay.push(String(v));
@@ -1070,7 +1071,7 @@ function renderList() {
   entries.forEach(function(e) { statCounts[e.type] = (statCounts[e.type] || 0) + 1; });
   var statsHtml = '<strong>' + entries.length + (entries.length === 1 ? ' entry' : ' entries') + '</strong>';
   Object.keys(statCounts).sort().forEach(function(t) {
-    statsHtml += '<br>' + t + ': ' + statCounts[t];
+    statsHtml += '<br>' + escHtml(t) + ': ' + statCounts[t];
   });
   document.getElementById('statsPanel').innerHTML = statsHtml;
 
@@ -1092,11 +1093,11 @@ function renderList() {
     var m = (e.datetime || '').slice(0, 7);
     if (m !== curMonth) {
       curMonth = m;
-      html += '<div class="tl-month"><span class="tl-month-label">' + monthLabel(m) + '</span></div>';
+      html += '<div class="tl-month"><span class="tl-month-label">' + escHtml(monthLabel(m)) + '</span></div>';
     }
     var sub = eventSubIcon(e);
     html += '<div class="tl-item">' +
-      '<div class="tl-node tl-node-' + e.type.split(' ')[0] + '" title="' + escHtml(e.type) + '">' +
+      '<div class="tl-node tl-node-' + sanFn(e.type.split(' ')[0]) + '" title="' + escAttr(e.type) + '">' +
         (TYPE_ICONS[e.type] || '📌') +
         (sub ? '<span class="tl-sub">' + sub + '</span>' : '') +
       '</div>' +
@@ -1117,7 +1118,7 @@ function renderList() {
 
 function renderCard(e) {
   var title = entryTitle(e);
-  var dt = formatDatetime(e.datetime);
+  var dt = escHtml(fmtDate(e.datetime)); // an unparseable date comes back as-is
   var thumbs = [];
   // Location mini-map with its crosshair (object-fit:fill keeps the marker
   // position true since both image and overlay stretch together)
@@ -1380,7 +1381,8 @@ function returnFormToCard() {
 }
 
 function deletePhotoFile(filename) {
-  // Server removes the file and its thumbnail
+  // Server removes the file and its thumbnail. Best effort: a failure only
+  // leaves an unused file behind, so there is nothing to tell the user.
   fetch('/api/photos/' + encodeURIComponent(filename), { method: 'DELETE' });
 }
 
@@ -1934,10 +1936,9 @@ async function buckAddSave(prefix) {
   var input = document.getElementById(prefix + '-buckName');
   var name = input.value.trim();
   if (!name) return;
-  var buck = await (await fetch('/api/bucks', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: name })
-  })).json();
+  var buck;
+  try { buck = await apiSend('POST', '/api/bucks', { name: name }); }
+  catch (err) { await showSaveError(err, 'The new buck was not saved.'); return; }
   logBucks.push(buck);
   populateBuckSelects();
   document.getElementById(prefix + '-buckId').value = buck.id;
@@ -2169,8 +2170,8 @@ function updateMoonUI() {
 function entryMoonIndex(e) {
   if (!MOON_TYPES[e.type]) return null;
   if (typeof e.moon === 'number' && MOON_PHASES[e.moon]) return e.moon;
-  if (e.datetime) return moonPhaseIndex(new Date(e.datetime));
-  return null;
+  var d = parseDate(e.datetime);
+  return d ? moonPhaseIndex(d) : null;
 }
 
 function entryDateChanged() {
@@ -2699,7 +2700,7 @@ function renderFormPhotos() {
       '</div>';
     }
     // Server photos render their thumbnail; fresh local previews use the dataURL
-    var imgAttrs = p.uploaded ? thumbSrcAttr(p.filename) : 'src="' + src + '"';
+    var imgAttrs = p.uploaded ? thumbSrcAttr(p.filename) : 'src="' + escAttr(src) + '"';
     return '<div class="photo-item">' +
       '<img ' + imgAttrs + ' onclick="openFormLightbox(' + i + ')">' +
       '<button class="photo-remove" onclick="removeFormPhoto(' + i + ')" title="Remove">&#10005;</button>' +
@@ -2766,14 +2767,6 @@ function entryTitle(e) {
   return e.type;
 }
 
-function formatDatetime(s) {
-  if (!s) return '';
-  try {
-    var d = new Date(s);
-    return d.toLocaleDateString('en-US', { year:'numeric', month:'short', day:'numeric' });
-  } catch(e) { return s; }
-}
-
 function nowDatetimeLocal() {
   var d = new Date();
   var pad = function(n) { return String(n).padStart(2,'0'); };
@@ -2786,14 +2779,6 @@ function datePickerToDatetime(dateVal) {
   var d = new Date();
   var pad = function(n) { return String(n).padStart(2,'0'); };
   return dateVal + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
-}
-
-function escHtml(s) {
-  if (!s) return '';
-  // Escapes quotes too, so the result is safe inside double-quoted attributes
-  // (e.g. title="...") as well as in element text.
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
-    .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 
 init();

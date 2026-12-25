@@ -7,6 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <script src="/theme.js"></script>
 <script src="/store.js"></script>
+<script src="/ui.js"></script>
 <link rel="stylesheet" href="/form-shared.css">
 <style>
 .map-controls {
@@ -134,26 +135,6 @@ var TYPE_ICONS = {
   'Census': '📊', 'Rainfall': '🌧️', 'Maintenance': '🔧', 'Purchase': '🛒',
   'Activity': '🚜' // legacy
 };
-
-function escHtml(s) {
-  if (!s) return '';
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-}
-
-// For HTML attribute values (title=, etc.): also escapes quotes
-function escAttr(s) {
-  if (!s) return '';
-  return String(s).replace(/[&<>"']/g, function(c) {
-    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-  });
-}
-
-function fmtDate(s) {
-  if (!s) return '';
-  try {
-    return new Date(s).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-  } catch (e) { return s; }
-}
 
 function entryTitle(e) {
   if (e.type === 'General') return e['f-name'] || e.name || 'General Entry';
@@ -328,9 +309,9 @@ function render() {
   });
   var pinHtml = shown.map(function(e) {
     var sel = (e.id === selectedEntryId) ? ' selected' : '';
-    return '<div class="map-pin pin-' + e.type.split(' ')[0] + sel + '"' +
+    return '<div class="map-pin pin-' + escAttr(e.type.split(' ')[0]) + sel + '"' +
       ' style="left:' + (e.loc.x * 100) + '%;top:' + (e.loc.y * 100) + '%"' +
-      ' title="' + escAttr(entryTitle(e)) + ' — ' + fmtDate(e.datetime) + '"' +
+      ' title="' + escAttr(entryTitle(e)) + ' — ' + escAttr(fmtDate(e.datetime)) + '"' +
       ' onclick="selectPin(\'' + sanFn(e.id) + '\')">' +
       (TYPE_ICONS[e.type] || '📌') +
     '</div>';
@@ -388,7 +369,7 @@ function selectPoiPin(id) {
     .sort(function(a, b) { return (b.datetime || '').localeCompare(a.datetime || ''); });
   var rows = linked.slice(0, 8).map(function(e) {
     return '<div style="font-size:0.84rem;margin-top:4px"><a href="/activity#entry-' + sanFn(e.id) + '" style="color:#1a4a1a">' +
-      (TYPE_ICONS[e.type] || '') + ' ' + escHtml(entryTitle(e)) + '</a> <span style="color:#888">· ' + fmtDate(e.datetime) + '</span></div>';
+      (TYPE_ICONS[e.type] || '') + ' ' + escHtml(entryTitle(e)) + '</a> <span style="color:#888">· ' + escHtml(fmtDate(e.datetime)) + '</span></div>';
   }).join('');
   panel.innerHTML =
     '<div class="md-title">📍 ' + escHtml(p.name) + '</div>' +
@@ -418,7 +399,7 @@ function selectAssetPin(id) {
     '<div class="md-title">' + (ASSET_ICONS[a.category] || '🔧') + ' ' + escHtml(a.name) + '</div>' +
     '<div class="md-meta">' + escHtml(a.category) +
       (a.location ? ' · ' + escHtml(a.location) : '') +
-      (last ? ' · last service ' + fmtDate(last.datetime) : ' · no service logged') + '</div>' +
+      (last ? ' · last service ' + escHtml(fmtDate(last.datetime)) : ' · no service logged') + '</div>' +
     (a.notes ? '<div style="font-size:0.85rem;color:#555;margin-top:6px;font-style:italic">' + escHtml(a.notes) + '</div>' : '') +
     '<div style="margin-top:10px"><a class="btn btn-secondary" style="font-size:0.8rem;padding:6px 14px;text-decoration:none" href="/assets#asset-' + sanFn(a.id) + '">Open in Asset Registry</a></div>';
   panel.classList.add('open');
@@ -441,10 +422,10 @@ function selectPin(id) {
   }).join('');
   panel.innerHTML =
     '<div class="md-title">' + (TYPE_ICONS[e.type] || '') + ' ' + escHtml(entryTitle(e)) + '</div>' +
-    '<div class="md-meta">' + escHtml(e.type) + ' · ' + fmtDate(e.datetime) +
+    '<div class="md-meta">' + escHtml(e.type) + ' · ' + escHtml(fmtDate(e.datetime)) +
       (e.poiId && poiById(e.poiId) ? ' · 📍 ' + escHtml(poiById(e.poiId).name) : '') + '</div>' +
     (photos ? '<div class="md-photos">' + photos + '</div>' : '') +
-    '<div style="margin-top:10px"><a class="btn btn-secondary" style="font-size:0.8rem;padding:6px 14px;text-decoration:none" href="/activity#entry-' + e.id + '">Open in Activity Log</a></div>';
+    '<div style="margin-top:10px"><a class="btn btn-secondary" style="font-size:0.8rem;padding:6px 14px;text-decoration:none" href="/activity#entry-' + sanFn(e.id) + '">Open in Activity Log</a></div>';
   panel.classList.add('open');
 }
 

@@ -4,6 +4,7 @@
 <title>Ranch Yearbook</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <script src="/store.js"></script>
+<script src="/ui.js"></script>
 <link rel="stylesheet" href="/print-shared.css">
 <style>
 /* Magazine-style annual summary — warmer than the TPWD form templates */
@@ -74,18 +75,7 @@ table.yb-table { width: 100%; border-collapse: collapse; font-size: 9pt; }
 <div id="root" class="page" style="text-align:center;color:#888;padding-top:40px">Loading...</div>
 
 <script>
-function esc(v) {
-  if (!v) return '';
-  return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-}
-
 var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-
-function fmtDate(s) {
-  if (!s) return '';
-  var d = new Date(s);
-  return MONTHS[d.getMonth()] + ' ' + d.getDate();
-}
 
 function fmtEighths(v) {
   var whole = Math.floor(v + 1e-9);
@@ -95,7 +85,7 @@ function fmtEighths(v) {
 }
 
 function fact(n, label) {
-  return '<div class="yb-fact"><div class="n">' + n + '</div><div class="l">' + label + '</div></div>';
+  return '<div class="yb-fact"><div class="n">' + escHtml(n) + '</div><div class="l">' + label + '</div></div>';
 }
 
 // The year comes from the path (/yearbook/2026) so links and reprints work
@@ -195,9 +185,9 @@ async function init() {
     var score = parseFloat(e['hv-bc-net']) > 0
       ? fmtEighths(parseFloat(e['hv-bc-net'])) + ' ' + (e['hv-bc-mode'] === 'Non-Typical' ? 'NT' : 'T')
       : '';
-    return '<tr><td>' + fmtDate(e.datetime) + '</td><td>' + esc(e['hv-species']) + '</td>' +
-      '<td>' + esc(e['hv-sex']) + '</td><td>' + esc(e['hv-age']) + '</td>' +
-      '<td>' + esc(e['hv-points']) + '</td><td>' + score + '</td><td>' + esc(e['hv-hunter']) + '</td></tr>';
+    return '<tr><td>' + escHtml(fmtDateShort(e.datetime)) + '</td><td>' + escHtml(e['hv-species']) + '</td>' +
+      '<td>' + escHtml(e['hv-sex']) + '</td><td>' + escHtml(e['hv-age']) + '</td>' +
+      '<td>' + escHtml(e['hv-points']) + '</td><td>' + score + '</td><td>' + escHtml(e['hv-hunter']) + '</td></tr>';
   }).join('');
 
   // ── Remarkable bucks (scored harvests with a photo) ──
@@ -207,17 +197,17 @@ async function init() {
     var ph = (e.photos && e.photos.length) ? sanFn(e.photos[0]) : '';
     return '<div class="yb-card">' +
       (ph ? '<img src="/photos/' + ph + '" alt="">' : '') +
-      '<div class="cap"><div class="t">' + (e['hv-points'] ? e['hv-points'] + '-Point ' : '') + 'Whitetail</div>' +
+      '<div class="cap"><div class="t">' + (e['hv-points'] ? escHtml(e['hv-points']) + '-Point ' : '') + 'Whitetail</div>' +
       '<div class="d">' + fmtEighths(parseFloat(e['hv-bc-net'])) + ' B&amp;C ' +
         (e['hv-bc-mode'] === 'Non-Typical' ? 'Non-Typical' : 'Typical') +
-        (e['hv-hunter'] ? ' · ' + esc(e['hv-hunter']) : '') + ' · ' + fmtDate(e.datetime) + '</div></div></div>';
+        (e['hv-hunter'] ? ' · ' + escHtml(e['hv-hunter']) : '') + ' · ' + escHtml(fmtDateShort(e.datetime)) + '</div></div></div>';
   }).join('');
 
   // ── Photo album: first photo of each photographed entry, up to 12 ──
   var album = entries.filter(function(e) { return e.photos && e.photos.length; })
     .slice(0, 12).map(function(e) {
       return '<div class="yb-photo"><img src="/photos/' + sanFn(e.photos[0]) + '" alt="">' +
-        '<div class="cap">' + esc(entryTitle(e)) + ' — ' + fmtDate(e.datetime) + '</div></div>';
+        '<div class="cap">' + escHtml(entryTitle(e)) + ' — ' + escHtml(fmtDateShort(e.datetime)) + '</div></div>';
     }).join('');
 
   // ── Census summary ──
@@ -232,7 +222,7 @@ async function init() {
   var censusLines = Object.keys(censusAgg).map(function(k) {
     var arr = censusAgg[k];
     var avg = arr.reduce(function(s, v) { return s + v; }, 0) / arr.length;
-    return '<tr><td>' + esc(k) + '</td><td>' + arr.length + '</td><td>' + (Math.round(avg * 10) / 10) + '</td></tr>';
+    return '<tr><td>' + escHtml(k) + '</td><td>' + arr.length + '</td><td>' + (Math.round(avg * 10) / 10) + '</td></tr>';
   }).join('');
 
   // ── Monthly rainfall (gauge entries only — this is the ranch's own record) ──
@@ -261,10 +251,10 @@ async function init() {
   var html =
     '<div class="yb-header">' +
       '<div class="yb-eyebrow">A year of stewardship</div>' +
-      '<div class="yb-title">' + esc(ranchName) + '</div>' +
+      '<div class="yb-title">' + escHtml(ranchName) + '</div>' +
       '<div class="yb-sub">' + year + ' Ranch Yearbook' +
-        (owner.name ? ' · ' + esc(owner.name) : '') +
-        (owner.majorityCounty ? ' · ' + esc(owner.majorityCounty) + ' County, Texas' : '') + '</div>' +
+        (owner.name ? ' · ' + escHtml(owner.name) : '') +
+        (owner.majorityCounty ? ' · ' + escHtml(owner.majorityCounty) + ' County, Texas' : '') + '</div>' +
     '</div>';
 
   if (!entries.length) {
