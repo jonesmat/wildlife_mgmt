@@ -256,6 +256,32 @@
     return { total: mine.length, met: met, state: state };
   }
 
+  // Which practices are complete in a year: the one definition behind the home
+  // page's ring and the compliance history.
+  //   { tracked, usesTargets, practices: { <name>: { entries, status, complete } }, done }
+  // tracked is the plan's practices, or all seven when the plan names none, and
+  // done is how many of those are complete. Only the tracked practices' targets
+  // take part. A practice with any is complete once all of them are met; one
+  // without (status null) is complete once something is logged.
+  function yearSummary(targets, log, year, planPractices, today) {
+    var P = practicesApi();
+    var planned = Array.isArray(planPractices) ? planPractices : [];
+    var tracked = P.PRACTICES.filter(function(p) { return planned.indexOf(p) >= 0; });
+    if (!tracked.length) tracked = P.PRACTICES.slice();
+    var evidence = P.practiceEvidence(log, year);
+    var out = { tracked: tracked, usesTargets: false, practices: {}, done: 0 };
+    P.PRACTICES.forEach(function(p) {
+      var isTracked = tracked.indexOf(p) >= 0;
+      var status = isTracked ? practiceStatus(targets, log, year, p, today) : null;
+      if (status && !status.total) status = null;
+      var complete = status ? status.state === 'met' : evidence[p].count > 0;
+      out.practices[p] = { entries: evidence[p].count, status: status, complete: complete };
+      if (status) out.usesTargets = true;
+      if (isTracked && complete) out.done++;
+    });
+    return out;
+  }
+
   // This year's unmet targets whose window is open or still to come, by start date:
   // [{ key, targetId, practice, label, start, end, state, daysToClose, closingSoon, summary }]
   function calendarItems(targets, log, today) {
@@ -292,6 +318,7 @@
     progress: progress,
     summary: summary,
     practiceStatus: practiceStatus,
+    yearSummary: yearSummary,
     calendarItems: calendarItems
   };
   if (typeof window !== 'undefined') window.Targets = api;

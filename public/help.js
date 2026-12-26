@@ -104,8 +104,27 @@
         { icon: '⏳', title: 'Start early, finish easy',
           text: 'Create the new year’s report in January and nudge it along as the year goes — far easier than reconstructing everything at filing time.',
           points: ['Reports are typically due to your county appraisal district early in the new year — confirm your county’s deadline'] },
+        { icon: '📜', title: 'Look back over the years',
+          text: 'Practice History sets every year side by side: what each report claimed, and the log entries behind it.',
+          chips: ['See every year at a glance'] },
         { icon: '🛡️', title: 'Deleting is safe-ish',
           text: 'Deleting a report removes only that year’s report answers — your Activity Log entries are untouched. You’ll be asked to type "delete" to confirm.' }
+      ]
+    },
+    history: {
+      title: 'Practice History',
+      slides: [
+        { icon: '📜', title: 'Every year at a glance',
+          text: 'Practices down the side, years across the top. Each cell shows whether that year’s annual report claimed the practice, and how many log entries and photos stand behind it.',
+          points: ['Click a cell to open exactly those entries', 'It shows what you documented — it can’t judge whether a practice met the required level'],
+          chips: ['✓ In report', '3 entries · 1 with photos'] },
+        { icon: '🔎', title: 'Find the gaps',
+          text: 'Look for practices a report claims with nothing in the log, work you logged but never reported, and years with fewer than three practices.',
+          points: ['Target results use your targets as they are set today'],
+          chips: ['⚠ In report, no entries', 'Logged, not in report'] },
+        { icon: '🖨️', title: 'One page to hand over',
+          text: 'Print puts up to ten years on one landscape page, headed with the owner, tract, county and account number from your plan. Older years are a click away.',
+          chips: ['🖨️ Print', '← Earlier years'] }
       ]
     },
     bucks: {
