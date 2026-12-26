@@ -14,6 +14,7 @@
 <script src="/theme.js"></script>
 <script src="/store.js"></script>
 <script src="/ui.js"></script>
+<script src="/map-view.js"></script>
 <script src="/dialog.js"></script>
 <link rel="stylesheet" href="/form-shared.css">
 <style>
@@ -77,12 +78,19 @@
 }
 .pin-overlay.open { display: flex; }
 .pin-modal {
-  background: white; border-radius: 10px; padding: 18px; width: 720px;
-  max-width: calc(100vw - 36px); max-height: calc(100vh - 60px);
-  display: flex; flex-direction: column; gap: 12px;
+  background: white; border-radius: 10px; padding: 18px; width: min(1100px, 96vw);
+  height: 94vh; height: 94dvh; overflow: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 10px;
 }
-.pin-map-wrap { position: relative; overflow: auto; border: 1px solid #ddd; border-radius: 6px; }
-.pin-map-wrap img { width: 100%; display: block; cursor: crosshair; }
+.pin-modal > * { flex-shrink: 0; }
+.pin-modal .btn { min-height: 44px; }
+.pin-hint { font-size: 0.84rem; color: #777; }
+/* Takes whatever room the rest leaves. Zooming and panning are map-view.js. */
+.pin-modal > .pin-map { flex: 1 0 200px; border: 1px solid #ddd; border-radius: 6px; background: #f5f8f5; }
+@media (max-width: 720px), (max-height: 560px) {
+  .pin-modal { width: 100%; height: 100vh; height: 100dvh; border-radius: 0; padding: 12px; }
+}
+@media (max-height: 560px) { .pin-hint { display: none; } }
 .pin-mark {
   position: absolute; transform: translate(-50%, -100%); font-size: 1.5rem;
   pointer-events: none; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.6));
@@ -161,12 +169,16 @@
 <!-- Map-pin picker -->
 <div class="pin-overlay" id="pinOverlay">
   <div class="pin-modal">
-    <div style="font-weight:700;color:#1a4a1a">📍 Click the asset's spot on the map</div>
-    <div class="pin-map-wrap">
-      <img id="pinMapImg" alt="Property map" onclick="pinMapClick(event)">
-      <div class="pin-mark" id="pinMark" style="display:none">📍</div>
+    <div style="font-weight:700;color:#1a4a1a">📍 Tap or click the asset's spot on the map</div>
+    <div class="pin-hint">Pinch or scroll to zoom, drag to move the map.</div>
+    <div id="pinMapControls"></div>
+    <div class="pin-map" id="pinMap">
+      <div id="pinMapStage" onclick="pinMapClick(event)">
+        <img id="pinMapImg" alt="Property map" draggable="false">
+        <div class="pin-mark" id="pinMark" style="display:none">📍</div>
+      </div>
     </div>
-    <div style="display:flex;gap:8px;justify-content:flex-end">
+    <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end">
       <button class="btn btn-secondary" onclick="clearPin()">Remove Pin</button>
       <button class="btn btn-secondary" onclick="closePinPicker()">Cancel</button>
       <button class="btn btn-primary" id="pinSaveBtn" disabled onclick="savePin()">Save Pin</button>
@@ -536,6 +548,7 @@ async function deleteAsset(id) {
 
 // ── Map-pin picker (one click on the current property image) ──
 var pinAssetId = null, pinLoc = null, pinImgId = null;
+var pinView = null; // the picker's map (map-view.js), made when it is first opened
 
 function propImgFile(id) {
   for (var i = 0; i < propImages.length; i++) {
@@ -555,7 +568,6 @@ function openPinPicker(assetId) {
   }
   pinAssetId = assetId;
   pinLoc = a.loc ? { img: a.loc.img, x: a.loc.x, y: a.loc.y } : null;
-  document.getElementById('pinMapImg').src = '/property-images/' + fn;
   var mark = document.getElementById('pinMark');
   if (pinLoc) {
     mark.style.left = (pinLoc.x * 100) + '%';
@@ -565,16 +577,23 @@ function openPinPicker(assetId) {
     mark.style.display = 'none';
   }
   document.getElementById('pinSaveBtn').disabled = !pinLoc;
-  document.getElementById('pinOverlay').classList.add('open');
+  document.getElementById('pinOverlay').classList.add('open'); // before the map, which measures its room
+  var map = document.getElementById('pinMap');
+  if (!pinView) {
+    pinView = MapView.create(map, {
+      stage: document.getElementById('pinMapStage'), img: document.getElementById('pinMapImg'),
+      controls: document.getElementById('pinMapControls'), picks: true
+    });
+  }
+  pinView.setImage('/property-images/' + fn);
+  pinView.fit();
+  map.focus({ preventScroll: true }); // so the + and - keys work straight away
 }
 
 function pinMapClick(ev) {
-  var img = document.getElementById('pinMapImg');
-  var r = img.getBoundingClientRect();
-  var x = (ev.clientX - r.left) / r.width;
-  var y = (ev.clientY - r.top) / r.height;
-  if (x < 0 || x > 1 || y < 0 || y > 1) return;
-  pinLoc = { img: pinImgId, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
+  var at = pinView.toImage(ev.clientX, ev.clientY);
+  if (!at.inside) return;
+  pinLoc = { img: pinImgId, x: Math.round(at.x * 10000) / 10000, y: Math.round(at.y * 10000) / 10000 };
   var mark = document.getElementById('pinMark');
   mark.style.left = (pinLoc.x * 100) + '%';
   mark.style.top = (pinLoc.y * 100) + '%';
