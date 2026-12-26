@@ -44,7 +44,7 @@
           text: 'Pick the entry type that matches the work — each has its own fields, and each feeds the right place downstream.',
           chips: ['🎯 Harvest', '👀 Sighting', '🌳 Practices', '📊 Census', '🌧️ Rainfall', '🔧 Maintenance', '🛒 Purchase'] },
         { icon: '📷', title: 'Capture the proof',
-          text: 'Photos, a pinned spot on the map, and an optional dollar cost turn a note into documentation an appraiser respects. Out on the property, 📍 Use my location drops the pin where you’re standing, and near a saved point of interest it offers to use that instead.',
+          text: 'Photos, a pinned spot on the map, and an optional dollar cost turn a note into documentation an appraiser respects. Out on the property, 📍 Use my location drops the pin where you’re standing, and near a saved point of interest it offers to use that instead. On the map, pinch or scroll to zoom and drag to move.',
           points: ['Photos print inside the annual report', 'Pins power the Property Map', 'Costs roll up into your investment totals'],
           chips: ['📍 Set Location', '📷 Add Photo', 'Cost ($)'] },
         { icon: '🔗', title: 'Where entries flow',
@@ -184,7 +184,7 @@
         { icon: '🗺️', title: 'The ranch from above',
           text: 'Every pinned log entry, your census routes, and your registered assets — all on your own property photo. No image yet? Upload one in Settings → Property.' },
         { icon: '📍', title: 'Pins from your log',
-          text: 'Entry pins come from "Set Location" on Activity Log entries; click any pin for details and a jump back to the entry.',
+          text: 'Entry pins come from "Set Location" on Activity Log entries; click any pin for details and a jump back to the entry. Pinch or Ctrl + scroll (⌘ on a Mac) to zoom, and drag to move the map.',
           points: ['Clusters show where the work happens — and what’s being neglected'] },
         { icon: '🔧', title: 'The asset layer',
           text: 'Feeders, troughs, blinds, and cameras pinned in the Asset Registry show as dashed gold pins, no matter the year filter.',
@@ -232,7 +232,7 @@
           text: 'The Calendar and Rainfall panes include copyable instructions for a web-connected AI assistant — it researches real TPWD dates or station rainfall and returns a file you import.',
           chips: ['Copy Instructions', 'Import JSON'] },
         { icon: '🗺️', title: 'Image and routes first',
-          text: 'Upload a property image and draw your census routes before logging censuses — entries can then be tied to a route and a spot on the map.',
+          text: 'Upload a property image and draw your census routes before logging censuses — entries can then be tied to a route and a spot on the map. On these maps, pinch or Ctrl + scroll (⌘ on a Mac) to zoom, and drag to move.',
           chips: ['Property', 'Routes'] },
         { icon: '📍', title: 'Name the spots you reuse',
           text: 'Add stands, feeders, tanks and gates as Points of Interest. Log entries can then pick one as their location instead of clicking the map, and moving a point moves its entries with it.',
@@ -258,7 +258,7 @@
           points: ['Completing one there offers the next date: 7 days, 1 month, 6 months, or a year out'],
           chips: ['+ New Reminder', '✓ Complete'] },
         { icon: '📍', title: 'Pin it, retire it',
-          text: 'Pin fixed infrastructure on the property map from the Edit row, and retire gear you’ve sold instead of deleting it — the history stays.',
+          text: 'Pin fixed infrastructure on the property map from the Edit row (pinch or scroll to zoom, drag to move), and retire gear you’ve sold instead of deleting it — the history stays.',
           chips: ['📍 Pin on map', 'Retired'] }
       ]
     }
