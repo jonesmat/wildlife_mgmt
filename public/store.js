@@ -359,6 +359,8 @@
     if (!d.pois) d.pois = [];
     if (!d.reminders) d.reminders = [];
     if (!d.customEvents) d.customEvents = [];
+    if (!Array.isArray(d.targets)) d.targets = [];
+    d.targets = d.targets.filter(function(t) { return t && typeof t === 'object' && !Array.isArray(t); });
     if (!d.reportsMeta) d.reportsMeta = {};
     Object.keys(d.reports || {}).forEach(function(y) { hoistReportEdits(d.reports[y]); });
     d.log.forEach(function(e) {
@@ -466,7 +468,7 @@
     function isObj(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
     var d = archive.data;
     if (!isObj(d)) return 'it has no data section.';
-    var lists = ['log', 'propertyImages', 'routes', 'bucks', 'censusCampaigns', 'assets', 'pois', 'reminders', 'customEvents'];
+    var lists = ['log', 'propertyImages', 'routes', 'bucks', 'censusCampaigns', 'assets', 'pois', 'reminders', 'customEvents', 'targets'];
     for (var i = 0; i < lists.length; i++) {
       if (d[lists[i]] !== undefined && !Array.isArray(d[lists[i]])) return 'its "' + lists[i] + '" section is not a list.';
     }
@@ -522,6 +524,43 @@
   var CAMPAIGN_KEYS = ['year', 'name', 'species', 'surveyType', 'routeId', 'routeMiles',
     'interval', 'readings', 'visibleAcresOverride', 'propertyAcres', 'targetCounts',
     'windowStart', 'windowEnd', 'targetAcresPerDeer', 'observers', 'light', 'notes'];
+
+  // What an edit to a plan target may change (not its id or `since`).
+  var TARGET_KEYS = ['practice', 'label', 'amount', 'unit', 'entryType', 'surveyType',
+    'windowStart', 'windowEnd'];
+  // Same names as PRACTICES in practices.js, which this file can't depend on
+  // because it loads first; keep the two in step.
+  var TARGET_PRACTICES = ['Habitat Control', 'Erosion Control', 'Predator Control',
+    'Census', 'Supplemental Water', 'Supplemental Food', 'Supplemental Shelter'];
+  var TARGET_UNITS = ['entries', 'acres', 'months'];
+
+  // Copy a request's target fields onto `target`; all but the amount are text.
+  function applyTargetFields(target, body) {
+    TARGET_KEYS.forEach(function(k) {
+      if (body[k] === undefined) return;
+      target[k] = k === 'amount' ? body[k] : String(body[k] === null ? '' : body[k]).trim();
+    });
+    return target;
+  }
+
+  // Why a target can't be stored, or ''. Only what would break the data; the
+  // finer rules the form applies are Targets.validate() in targets.js.
+  function targetError(t) {
+    function isMonthDay(v) {
+      var md = /^(\d{2})-(\d{2})$/.exec(v);
+      return !!md && +md[1] >= 1 && +md[1] <= 12 && +md[2] >= 1 &&
+        +md[2] <= [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][md[1] - 1];
+    }
+    if (TARGET_PRACTICES.indexOf(t.practice) === -1) return 'A target needs one of the seven practices.';
+    if (!t.label) return 'A target needs a label.';
+    if (typeof t.amount !== 'number' || !isFinite(t.amount) || t.amount <= 0) return 'A target needs an amount greater than zero.';
+    if (TARGET_UNITS.indexOf(t.unit) === -1) return 'A target needs a unit: entries, acres or months.';
+    if ((t.windowStart || t.windowEnd) &&
+        (!isMonthDay(t.windowStart) || !isMonthDay(t.windowEnd) || t.windowStart > t.windowEnd)) {
+      return 'A target window needs a start and an end as MM-DD, with the start first.';
+    }
+    return '';
+  }
 
   async function handleApi(method, pathname, init) {
     var data = await loadData();
@@ -878,6 +917,44 @@
       }
     }
 
+    // Plan targets: the owner's yearly commitments, in force from `since` on.
+    // Progress toward them is worked out in targets.js, never stored.
+    if (pathname === '/api/targets') {
+      if (method === 'GET') return json(data.targets);
+      if (method === 'POST') {
+        var tgt = applyTargetFields({
+          id: newId(data.targets), practice: '', label: '', amount: 0, unit: '',
+          entryType: '', surveyType: '', windowStart: '', windowEnd: '',
+          since: /^[1-9]\d{3}$/.test(String(body.since)) ? Number(body.since) : new Date().getFullYear(),
+          createdAt: now, updatedAt: now
+        }, body);
+        var tgtError = targetError(tgt);
+        if (tgtError) return json({ error: tgtError }, 400);
+        data.targets.push(tgt);
+        await saveData(data);
+        return json(tgt);
+      }
+    }
+
+    if ((m = pathname.match(/^\/api\/targets\/([^/]+)$/))) {
+      var tgtId = m[1];
+      if (method === 'PUT') {
+        var tgt2 = data.targets.find(function(x) { return x.id === tgtId; });
+        if (!tgt2) return json({ error: 'Target not found' }, 404);
+        applyTargetFields(tgt2, body);
+        var tgt2Error = targetError(tgt2);
+        if (tgt2Error) return json({ error: tgt2Error }, 400); // tgt2 is this call's own copy; nothing is saved
+        tgt2.updatedAt = now;
+        await saveData(data);
+        return json(tgt2);
+      }
+      if (method === 'DELETE') {
+        data.targets = data.targets.filter(function(x) { return x.id !== tgtId; });
+        await saveData(data);
+        return json({ ok: true });
+      }
+    }
+
     if (pathname === '/api/custom-events') {
       if (method === 'GET') return json(data.customEvents);
       if (method === 'POST') {
@@ -1065,6 +1142,9 @@
         });
         (inc.customEvents || []).forEach(function(c2) {
           if (!data.customEvents.some(function(x) { return x.id === c2.id; })) data.customEvents.push(c2);
+        });
+        (inc.targets || []).forEach(function(t2) { // absent from backups made before targets existed
+          if (t2 && !data.targets.some(function(x) { return x.id === t2.id; })) data.targets.push(t2);
         });
         await saveData(data);
         await writeFilesUnder('/photos/', files.photos, true);

@@ -23,18 +23,23 @@ test('data from before the newer sections existed gets each of them', async () =
   const { settings, ...rest } = await migrated({ plan });
   assert.deepEqual(rest, {
     plan, log: [], propertyImages: [], routes: [], bucks: [], censusCampaigns: [], assets: [],
-    pois: [], reminders: [], customEvents: [], reportsMeta: {}
+    pois: [], reminders: [], customEvents: [], targets: [], reportsMeta: {}
   });
   assert.deepEqual(settings, { photoQuality: 'balanced' });
 });
 
 test('sections that already exist are left as they are', async () => {
   const data = { plan: {}, activities: {}, reports: { 2024: { goals: 'x' } }, reportsMeta: { 2024: { updatedAt: 'u' } } };
-  for (const k of ['log', 'propertyImages', 'routes', 'bucks', 'censusCampaigns', 'assets', 'pois', 'reminders', 'customEvents']) {
+  for (const k of ['log', 'propertyImages', 'routes', 'bucks', 'censusCampaigns', 'assets', 'pois', 'reminders', 'customEvents', 'targets']) {
     data[k] = [{ id: '1', name: k }];
   }
   data.settings = { photoQuality: 'high' };
   assert.deepEqual(await migrated(data), data);
+});
+
+test('a damaged targets section is repaired', async () => {
+  for (const targets of [null, 'x', 5, { a: 1 }]) assert.deepEqual((await migrated({ targets })).targets, []);
+  assert.deepEqual((await migrated({ targets: [null, 'x', 5, [1], { id: '1' }] })).targets, [{ id: '1' }]);
 });
 
 test('settings without a photo quality get the default and keep the rest', async () => {

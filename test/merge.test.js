@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createBrowser, plain } = require('./harness');
 
-const COLLECTIONS = ['log', 'bucks', 'routes', 'censusCampaigns', 'propertyImages', 'assets', 'pois', 'reminders', 'customEvents'];
+const COLLECTIONS = ['log', 'bucks', 'routes', 'censusCampaigns', 'propertyImages', 'assets', 'pois', 'reminders', 'customEvents', 'targets'];
 
 let gsync;
 test.before(async () => {
@@ -142,6 +142,37 @@ test('an edit against a delete follows prefer, and is never lost without it', ()
       assert.deepEqual(archive.data.reports, kept ? { 2024: { ...baseData().reports[2024], goals: 'edited' } } : {}, label);
     }
   }
+});
+
+test('plan targets: additions, clashing edits and an edit against a delete', () => {
+  const target = { id: 't', practice: 'Census', label: 'Counts', amount: 3, unit: 'entries', updatedAt: '1' };
+  const base = { data: { targets: [target] } };
+  const side = (...targets) => ({ data: { targets } });
+  const run = (l, r, prefer) => plain(gsync._mergeArchives(base, l, r, prefer));
+  const L = { ...target, amount: 4, updatedAt: '2' }, R = { ...target, amount: 5, updatedAt: '3' };
+
+  const added = run(side(target, { ...target, id: 'l' }), side(target, { ...target, id: 'r' }));
+  assert.deepEqual(added.conflicts, []);
+  assert.deepEqual(ids(added.archive.data.targets), ['l', 'r', 't']);
+
+  for (const [prefer, winner] of [[undefined, L], ['local', L], ['remote', R]]) {
+    const { conflicts, archive } = run(side(L), side(R), prefer);
+    assert.ok(conflicts.includes('plan target “Census: Counts” — “amount”'), conflicts.join());
+    assert.deepEqual(archive.data.targets, [winner]);
+  }
+  for (const [prefer, kept] of [[undefined, [L]], ['local', [L]], ['remote', []]]) {
+    const { conflicts, archive } = run(side(L), side(), prefer);
+    assert.deepEqual(conflicts, ['plan target “Census: Counts” edited here but deleted in the Drive copy']);
+    assert.deepEqual(archive.data.targets, kept);
+  }
+  assert.deepEqual(run(side(), side(R), 'local').archive.data.targets, []);
+  assert.deepEqual(run(side(), side(R), 'remote').archive.data.targets, [R]);
+});
+
+test('the whole-copy comparison names a plan target', () => {
+  const target = { id: 't', practice: 'Census', label: 'Counts' };
+  assert.deepEqual(plain(gsync._diffArchives({ data: { targets: [target] } }, { data: {} })),
+    { device: ['1 plan target — “Census: Counts”'], drive: [], both: [] });
 });
 
 test('photos: additions are kept, deletions are honoured', () => {

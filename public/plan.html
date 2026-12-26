@@ -8,9 +8,37 @@
 <script src="/theme.js"></script>
 <script src="/store.js"></script>
 <script src="/ui.js"></script>
+<script src="/practices.js"></script>
+<script src="/targets.js"></script>
+<script src="/dialog.js"></script>
 <link rel="stylesheet" href="/form-shared.css">
 <script src="/google-sync.js"></script>
 <script src="/spa.js"></script>
+<style>
+.btn-sm { padding: 7px 14px; font-size: 0.82rem; }
+.target-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 10px; border-bottom: 1px solid #e2e2e2; }
+.target-info { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }
+.target-label { font-weight: 600; }
+.target-detail { font-size: 0.82rem; color: #555; }
+.target-progress { font-size: 0.82rem; font-weight: 600; color: #1a4a1a; }
+.target-untracked { font-size: 0.82rem; font-weight: 600; color: #8b5a1a; }
+.target-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.target-empty { color: #666; font-size: 0.9rem; padding: 4px 0; }
+#targetForm { margin-top: 14px; }
+#targetForm fieldset { border: none; min-width: 0; }
+#targetForm legend { font-weight: 700; color: #1a4a1a; margin-bottom: 10px; }
+.target-date { display: flex; gap: 6px; }
+.target-date select { flex: 1; min-width: 0; }
+.target-date input[type="number"] { width: 76px; flex-shrink: 0; }
+.target-window-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 14px; }
+.target-error { color: #8b1a1a; font-size: 0.88rem; font-weight: 600; }
+.target-error:not(:empty) { margin-bottom: 12px; }
+/* On a phone the paired fields are too narrow to read, so each takes a full line */
+@media (max-width: 600px) {
+  #targetForm .row { display: block; }
+  .target-date input[type="number"] { width: 88px; }
+}
+</style>
 <link rel="stylesheet" href="/mobile.css">
 </head>
 <body>
@@ -32,6 +60,7 @@
     <div class="sidebar-item" data-target="species" onclick="navTo('species')">III. Target Species</div>
     <div class="sidebar-item" data-target="goals" onclick="navTo('goals')">IV. Goals &amp; Objectives</div>
     <div class="sidebar-item" data-target="qualifying" onclick="navTo('qualifying')">V. Qualifying Activities</div>
+    <div class="sidebar-item" data-target="targets" onclick="navTo('targets')">Yearly targets</div>
     <div class="sidebar-item" data-target="deer" onclick="navTo('deer')">VI. Deer Management</div>
     <div class="sidebar-item" data-target="association" onclick="navTo('association')">VII. Association</div>
     <div class="sidebar-section">Activities (Part VIII)</div>
@@ -152,6 +181,41 @@
       </div>
     </div>
 
+    <!-- Yearly targets: the owner's own list (/api/targets), not part of the plan or its autosave -->
+    <div class="section" id="targets">
+      <div class="section-title">Yearly targets</div>
+      <div class="hint-block">A target is the level a practice in your plan calls for each year, so the home page and the report check can show how far along the year is. The app suggests none: the right numbers come from your plan and TPWD's regional guidelines. Targets are not part of the printed PWD 885.</div>
+      <div id="targetList"></div>
+      <div class="hint-block" id="targetNoPractices" hidden>Tick the practices in your plan under <a href="#qualifying" onclick="navTo('qualifying');return false">V. Qualifying Activities</a> first, then add targets for them here.</div>
+      <form class="sub-section" id="targetForm" autocomplete="off" novalidate hidden>
+        <fieldset id="targetFields">
+          <legend id="targetFormTitle">Add a target</legend>
+          <div class="row">
+            <div class="form-group"><label for="tgPractice">Practice</label><select id="tgPractice"></select></div>
+            <div class="form-group" style="flex:2"><label for="tgLabel">Label</label><input type="text" id="tgLabel" maxlength="80"><div class="hint">A short name, e.g. "Spotlight counts", "Feeders filled" or "Nest boxes checked"</div></div>
+          </div>
+          <div class="row">
+            <div class="form-group"><label for="tgAmount">Amount per year</label><input type="number" id="tgAmount" min="1" step="1"></div>
+            <div class="form-group"><label for="tgUnit">Unit</label><select id="tgUnit"></select></div>
+          </div>
+          <div class="row">
+            <div class="form-group"><label for="tgEntryType">What counts</label><select id="tgEntryType"></select><div class="hint">Which Activity Log entries count toward it</div></div>
+            <div class="form-group" id="tgSurveyGroup" hidden><label for="tgSurveyType">Survey type</label><select id="tgSurveyType"></select></div>
+          </div>
+          <div class="row">
+            <div class="form-group"><label for="tgStartMonth">Window starts (optional)</label><div class="target-date"><select id="tgStartMonth"></select><input type="number" id="tgStartDay" min="1" max="31" step="1" placeholder="Day" aria-label="Window start day"></div></div>
+            <div class="form-group"><label for="tgEndMonth">Window ends (optional)</label><div class="target-date"><select id="tgEndMonth"></select><input type="number" id="tgEndDay" min="1" max="31" step="1" placeholder="Day" aria-label="Window end day"></div></div>
+          </div>
+          <div class="target-window-note"><span class="hint">With a window, only entries dated within it count, both days included.</span> <button type="button" class="btn btn-secondary btn-sm" id="tgNoWindow">No window</button></div>
+          <div class="target-error" id="targetError" role="alert"></div>
+          <div class="target-actions">
+            <button type="submit" class="btn btn-primary btn-sm" id="targetSaveBtn">Add target</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="targetCancelBtn" hidden>Cancel</button>
+          </div>
+        </fieldset>
+      </form>
+    </div>
+
     <!-- VI. Deer Management -->
     <div class="section" id="deer">
       <div class="section-title">Part VI. White-tail Deer and Mule Deer Population Management</div>
@@ -241,6 +305,7 @@ async function init() {
   setupHighFence();
   setupAutoSave();
   setupScrollSpy();
+  setupPlanTargets(); // reads the ticks populateForm() just set
 }
 
 function getNestedValue(obj, path) {
@@ -370,6 +435,342 @@ function setupScrollSpy() {
 
 function setupAutoSave() {
   planAutoSave = setupFormAutoSave(document.getElementById('mainContent'), saveData);
+}
+
+// ── Yearly targets ──
+// A list of its own, saved record by record through /api/targets. What counts
+// toward a target, and what makes one valid, is in targets.js.
+
+var planTargets = [];
+var planTargetLog = null;      // the Activity Log, or null when it can't be read
+var planTargetEditing = null;  // the record in the form, or null when adding
+var planTargetBlank = '';      // the form's values when it was last filled
+var planTargetBusy = false;    // a save or removal is in flight
+
+async function setupPlanTargets() {
+  const section = document.getElementById('targets');
+  const form = document.getElementById('targetForm');
+  // #mainContent autosaves the plan on every input and change inside it; a
+  // half-typed target must not set that off and have the header say "Saved".
+  ['input', 'change'].forEach(type => section.addEventListener(type, ev => {
+    document.getElementById('targetError').textContent = '';
+    ev.stopPropagation();
+  }));
+  form.addEventListener('submit', ev => { ev.preventDefault(); savePlanTarget(); });
+  document.getElementById('tgPractice').addEventListener('change', () => refreshPlanTargetChoices());
+  document.getElementById('tgUnit').addEventListener('change', syncPlanTargetFields);
+  document.getElementById('tgEntryType').addEventListener('change', syncPlanTargetFields);
+  document.getElementById('tgNoWindow').addEventListener('click', () => {
+    setPlanTargetDay('tgStart', '');
+    setPlanTargetDay('tgEnd', '');
+    document.getElementById('targetError').textContent = '';
+  });
+  document.getElementById('targetCancelBtn').addEventListener('click', () => fillPlanTargetForm(null));
+  document.getElementById('targetList').addEventListener('click', ev => {
+    const btn = ev.target.closest('button[data-target-action]');
+    const target = btn && planTargets.find(t => String(t.id) === btn.dataset.id);
+    if (!target) return;
+    if (btn.dataset.targetAction === 'edit') editPlanTarget(target);
+    else removePlanTarget(target);
+  });
+
+  const months = [{ value: '', label: 'Month' }];
+  for (let m = 1; m <= 12; m++) {
+    months.push({
+      value: (m < 10 ? '0' : '') + m,
+      label: new Date(2024, m - 1, 1).toLocaleDateString('en-US', { month: 'long' })
+    });
+  }
+  setPlanTargetOptions('tgStartMonth', months, '');
+  setPlanTargetOptions('tgEndMonth', months, '');
+  setPlanTargetOptions('tgSurveyType', [{ value: '', label: 'Any survey type' }].concat(
+    Targets.SURVEY_TYPES.map(s => ({ value: s, label: s }))), '');
+
+  const lists = await Promise.all([fetchPlanTargetList('/api/targets'), fetchPlanTargetList('/api/log')]);
+  if (!document.body.contains(section)) return; // the page was left meanwhile
+  if (!lists[0]) {
+    document.getElementById('targetList').textContent = 'Could not load your targets — reload the page.';
+    return;
+  }
+  planTargets = lists[0];
+  planTargetLog = lists[1];
+  fillPlanTargetForm(null);
+  renderPlanTargets();
+  document.getElementById('qualifying').addEventListener('change', () => {
+    refreshPlanTargetPractices();
+    renderPlanTargets();
+  });
+}
+
+// The array at a data-API address, or null when it can't be read.
+async function fetchPlanTargetList(url) {
+  try {
+    const list = await apiSend('GET', url);
+    return Array.isArray(list) ? list : null;
+  } catch (e) { return null; }
+}
+
+// Names of the practices ticked in section V right now, saved or not.
+function tickedPlanPractices() {
+  const ticks = {};
+  Object.values(Practices.PRACTICE_PLAN_KEYS).forEach(key => {
+    const box = document.querySelector('[data-path="plan.qualifyingActivities.' + key + '"]');
+    ticks[key] = !!box && box.checked;
+  });
+  return Practices.planPracticeNames(ticks);
+}
+
+// "3 entries · counts and surveys · Spotlight Count · Aug 1 – Oct 15"
+function planTargetInWords(t) {
+  const parts = [t.amount + ' ' + Targets.unitLabel(t.unit, t.amount) + (t.unit === 'months' ? ' with an entry' : '')];
+  const type = Targets.entryTypeOptions(t.practice).find(o => o.value === t.entryType);
+  // Lower case mid-sentence, except a label that starts with a practice's name
+  if (type) parts.push(type.label.startsWith(t.practice) ? type.label : type.label.charAt(0).toLowerCase() + type.label.slice(1));
+  if (t.surveyType) parts.push(t.surveyType);
+  const win = Targets.windowFor(t, 2024); // any leap year, so Feb 29 reads as itself
+  if (win) parts.push(fmtDateShort(win.start) + ' – ' + fmtDateShort(win.end));
+  return parts.join(' · ');
+}
+
+function renderPlanTargets() {
+  const list = document.getElementById('targetList');
+  const ticked = tickedPlanPractices();
+  const year = new Date().getFullYear();
+  function add(parent, tag, className, text) {
+    const el = document.createElement(tag);
+    el.className = className;
+    if (text) el.textContent = text;
+    parent.appendChild(el);
+    return el;
+  }
+  list.textContent = '';
+  if (!planTargets.length) {
+    add(list, 'div', 'target-empty', ticked.length ? 'No targets yet. Add your first one below.' : 'No targets yet.');
+  }
+  Practices.PRACTICES.forEach(practice => {
+    const mine = planTargets.filter(t => t.practice === practice);
+    if (!mine.length) return;
+    add(list, 'div', 'section-subtitle', practice);
+    mine.forEach(t => {
+      const row = add(list, 'div', 'target-row');
+      const info = add(row, 'div', 'target-info');
+      add(info, 'div', 'target-label', t.label);
+      add(info, 'div', 'target-detail', planTargetInWords(t));
+      if (!ticked.includes(practice)) {
+        add(info, 'div', 'target-untracked', 'not in your plan — not tracked');
+      } else if (planTargetLog && Targets.appliesTo(t, year)) {
+        add(info, 'div', 'target-progress',
+          year + ': ' + Targets.summary(t, Targets.progress(t, planTargetLog, year)));
+      }
+      const actions = add(row, 'div', 'target-actions');
+      [['edit', 'Edit'], ['remove', 'Remove']].forEach(([action, text]) => {
+        const btn = add(actions, 'button', 'btn btn-secondary btn-sm', text);
+        btn.type = 'button';
+        btn.dataset.targetAction = action;
+        btn.dataset.id = t.id;
+        btn.setAttribute('aria-label', text + ' ' + t.label);
+      });
+    });
+  });
+}
+
+// Fill a select, choosing `value` when it is one of the options, else the first.
+function setPlanTargetOptions(id, options, value) {
+  const select = document.getElementById(id);
+  select.textContent = '';
+  options.forEach(o => select.appendChild(new Option(o.label, o.value)));
+  select.value = options.some(o => o.value === value) ? value : options[0].value;
+}
+
+// Offer the ticked practices, plus the edited target's own if it was unticked.
+function refreshPlanTargetPractices(practice) {
+  const ticked = tickedPlanPractices();
+  const own = planTargetEditing && planTargetEditing.practice;
+  const names = Practices.PRACTICES.filter(p => ticked.includes(p) || p === own);
+  document.getElementById('targetForm').hidden = !names.length;
+  document.getElementById('targetNoPractices').hidden = names.length > 0;
+  setPlanTargetOptions('tgPractice', [{ value: '', label: 'Choose a practice' }].concat(
+    names.map(p => ({ value: p, label: ticked.includes(p) ? p : p + ' (not in your plan)' }))),
+    practice === undefined ? document.getElementById('tgPractice').value : practice);
+  refreshPlanTargetChoices();
+}
+
+// The units and entry types the chosen practice allows, keeping the current
+// choices (or the ones given) where they still apply.
+function refreshPlanTargetChoices(unit, entryType) {
+  const practice = document.getElementById('tgPractice').value;
+  const none = [{ value: '', label: 'Choose a practice first' }];
+  setPlanTargetOptions('tgUnit', practice ? Targets.unitOptions(practice).map(u => ({
+    value: u, label: u === 'months' ? 'months with an entry' : u
+  })) : none, unit === undefined ? document.getElementById('tgUnit').value : unit);
+  setPlanTargetOptions('tgEntryType', practice ? Targets.entryTypeOptions(practice) : none,
+    entryType === undefined ? document.getElementById('tgEntryType').value : entryType);
+  syncPlanTargetFields();
+}
+
+function syncPlanTargetFields() {
+  const amount = document.getElementById('tgAmount');
+  amount.step = amount.min = document.getElementById('tgUnit').value === 'acres' ? '0.01' : '1';
+  document.getElementById('tgSurveyGroup').hidden = document.getElementById('tgEntryType').value !== 'Census';
+}
+
+// A window end is a month select and a day box: prefix + 'Month' / 'Day'.
+function setPlanTargetDay(prefix, monthDay) {
+  document.getElementById(prefix + 'Month').value = monthDay ? monthDay.slice(0, 2) : '';
+  document.getElementById(prefix + 'Day').value = monthDay ? Number(monthDay.slice(3)) : '';
+}
+
+// 'MM-DD', or '' when both parts are blank. A half-filled or unreadable one
+// comes back as text that Targets.validate() refuses.
+function readPlanTargetDay(prefix) {
+  const month = document.getElementById(prefix + 'Month').value;
+  const box = document.getElementById(prefix + 'Day');
+  const day = box.validity.badInput ? '?' : box.value.trim();
+  return month || day ? month + '-' + day.padStart(2, '0') : '';
+}
+
+function readPlanTargetForm() {
+  const val = id => document.getElementById(id).value;
+  return {
+    practice: val('tgPractice'), label: val('tgLabel'), amount: val('tgAmount'), unit: val('tgUnit'),
+    entryType: val('tgEntryType'), surveyType: val('tgEntryType') === 'Census' ? val('tgSurveyType') : '',
+    windowStart: readPlanTargetDay('tgStart'), windowEnd: readPlanTargetDay('tgEnd')
+  };
+}
+
+// Load a target into the form, or clear it for a new one (null).
+function fillPlanTargetForm(target) {
+  planTargetEditing = target;
+  const t = target || { practice: '', label: '', amount: '', unit: '', entryType: '', surveyType: '' };
+  refreshPlanTargetPractices(t.practice);
+  refreshPlanTargetChoices(t.unit, t.entryType);
+  document.getElementById('tgLabel').value = t.label;
+  document.getElementById('tgAmount').value = t.amount;
+  document.getElementById('tgSurveyType').value = t.surveyType || '';
+  setPlanTargetDay('tgStart', t.windowStart);
+  setPlanTargetDay('tgEnd', t.windowEnd);
+  document.getElementById('targetFormTitle').textContent = target ? 'Edit target' : 'Add a target';
+  document.getElementById('targetSaveBtn').textContent = target ? 'Save changes' : 'Add target';
+  document.getElementById('targetCancelBtn').hidden = !target;
+  document.getElementById('targetError').textContent = '';
+  planTargetBlank = JSON.stringify(readPlanTargetForm());
+}
+
+// True when the form differs from what was last loaded into it: blank for a
+// new target, the stored values for an edit.
+function hasUnsavedPlanTarget() {
+  const form = document.getElementById('targetForm');
+  return !!form && !form.hidden && JSON.stringify(readPlanTargetForm()) !== planTargetBlank;
+}
+
+// Resolves true when there is nothing to lose, or the user chose to lose it.
+function confirmDiscardPlanTarget() {
+  if (!hasUnsavedPlanTarget()) return Promise.resolve(true);
+  return appConfirm('What you typed in the target form hasn\'t been saved.', 'Discard it?', 'Discard');
+}
+
+// Ask before leaving the page with a half-typed target. Only the target is at
+// stake: plan edits are flushed by the autosave's own leave hook, which the
+// router runs once this guard has said yes.
+(function() {
+  if (window.spaSetLeaveGuard) {
+    spaSetLeaveGuard(function() {
+      if (!hasUnsavedPlanTarget()) return true;
+      return confirmDiscardPlanTarget().then(function(ok) {
+        if (ok) fillPlanTargetForm(null);
+        return ok;
+      });
+    });
+  }
+  if (window.spaListen) {
+    spaListen(window, 'beforeunload', function(ev) {
+      if (!hasUnsavedPlanTarget()) return;
+      ev.preventDefault();
+      ev.returnValue = '';
+    });
+  }
+})();
+
+async function editPlanTarget(target) {
+  if (planTargetBusy) return;
+  if (!(await confirmDiscardPlanTarget())) return;
+  fillPlanTargetForm(target);
+  document.getElementById('targetForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  document.getElementById('tgLabel').focus({ preventScroll: true });
+}
+
+// The field a Targets.validate() sentence is about. Only moves the focus, so
+// a sentence it doesn't know just leaves the focus where it was.
+function planTargetErrorField(message, raw) {
+  if (/seven practices/.test(message)) return 'tgPractice';
+  if (/label/.test(message)) return 'tgLabel';
+  if (/as the unit/.test(message)) return 'tgUnit';
+  if (/amount|whole number|covers only/.test(message)) return 'tgAmount';
+  if (/type of entry/.test(message)) return 'tgEntryType';
+  if (/window/.test(message)) return /^\d\d-\d\d$/.test(raw.windowStart) ? 'tgEndMonth' : 'tgStartMonth';
+  return '';
+}
+
+function setPlanTargetBusy(busy) {
+  planTargetBusy = busy;
+  const fields = document.getElementById('targetFields');
+  if (fields) fields.disabled = busy;
+}
+
+async function savePlanTarget() {
+  if (planTargetBusy) return;
+  // Validate what was typed: normalize() drops a half-filled window, which
+  // would hide the mistake.
+  const raw = readPlanTargetForm();
+  const problem = Targets.validate(raw);
+  document.getElementById('targetError').textContent = problem;
+  if (problem) {
+    const field = document.getElementById(planTargetErrorField(problem, raw));
+    if (field) field.focus();
+    return;
+  }
+  const editing = planTargetEditing;
+  const section = document.getElementById('targets');
+  let saved;
+  setPlanTargetBusy(true);
+  try {
+    saved = await apiSend(editing ? 'PUT' : 'POST',
+      '/api/targets' + (editing ? '/' + encodeURIComponent(editing.id) : ''), Targets.normalize(raw));
+  } catch (err) {
+    setPlanTargetBusy(false);
+    await showSaveError(err, 'The target was not saved.');
+    return;
+  }
+  if (!document.body.contains(section)) return; // the page was left meanwhile
+  setPlanTargetBusy(false);
+  if (editing) planTargets = planTargets.map(t => t.id === saved.id ? saved : t);
+  else planTargets.push(saved);
+  fillPlanTargetForm(null);
+  renderPlanTargets();
+  // Back to the row after an edit; ready for the next one after an add.
+  const row = editing && Array.from(document.querySelectorAll('[data-target-action="edit"]'))
+    .find(b => b.dataset.id === String(saved.id));
+  (row || document.getElementById('tgPractice')).focus();
+}
+
+async function removePlanTarget(target) {
+  if (planTargetBusy) return;
+  if (!(await appConfirm('“' + target.label + '” is removed for every year. Your log entries are kept.',
+    'Remove this target?', 'Remove'))) return;
+  const section = document.getElementById('targets');
+  setPlanTargetBusy(true);
+  try {
+    await apiSend('DELETE', '/api/targets/' + encodeURIComponent(target.id));
+  } catch (err) {
+    setPlanTargetBusy(false);
+    await showSaveError(err, 'The target was not removed.');
+    return;
+  }
+  if (!document.body.contains(section)) return; // the page was left meanwhile
+  setPlanTargetBusy(false);
+  planTargets = planTargets.filter(t => t.id !== target.id);
+  if (planTargetEditing && planTargetEditing.id === target.id) fillPlanTargetForm(null);
+  renderPlanTargets();
 }
 
 init();

@@ -297,6 +297,131 @@ test('findings come form first, then problems before notes, in rule and practice
   for (const f of found) assert.ok(f.text && f.target.type && !/undefined|null|NaN/.test(f.text), f.id);
 });
 
+// ── Yearly targets ──
+
+const target = (over) => ({
+  id: 't1', practice: 'Census', label: 'Spotlight counts', amount: 3, unit: 'entries', entryType: '',
+  surveyType: '', windowStart: '', windowEnd: '', since: 2025, ...over
+});
+const AUTUMN = { windowStart: '08-01', windowEnd: '10-15' };
+const count = (id, datetime) => ({ id, type: 'Census', datetime, photos: ['p.jpg'] });
+
+test('an unmet target is a problem, a met one is not', async () => {
+  const input = await clean(); // one Census entry, 2025-02-01
+  input.log.push(count('c2', '2025-09-01'), count('old', '2024-09-01'));
+  input.targets = [target()];
+  assert.deepEqual(run(input), [{
+    id: 'target-not-met:t1', group: 'evidence', level: 'problem', practice: 'Census',
+    text: 'Your target “Spotlight counts” for “Making census counts to determine population” is not met: 2 of 3 entries in 2025.',
+    target: { type: 'link', href: '/activity#log-Census', label: 'Add an entry' }
+  }]);
+  assert.deepEqual(run({ ...input, year: 2025 }), run(input));
+  input.log.push(count('c3', '2025-10-01'));
+  assert.deepEqual(run(input), []);
+});
+
+test('the link opens the type of entry the target counts', async () => {
+  const input = await clean();
+  const href = (over) => find({ ...input, targets: [target(over)] }, 'target-not-met:t1').target.href;
+  assert.equal(href({ entryType: 'Harvest' }), '/activity#log-Harvest');
+  assert.equal(href({ practice: 'Habitat Control', entryType: 'Purchase' }), '/activity#log-Purchase');
+  assert.equal(href({ practice: 'Habitat Control', unit: 'acres', amount: 40 }), '/activity#log-Habitat%20Control');
+});
+
+test('a target with a window counts only entries inside it, and says when it is', async () => {
+  const input = await clean();
+  input.log.push(count('c2', '2025-08-01'), count('c3', '2025-10-16'));
+  const text = (over) => find({ ...input, targets: [target({ ...AUTUMN, ...over })] }, 'target-not-met:t1').text;
+  assert.match(text({ amount: 2 }), /is not met: 1 of 2 entries between Aug 1 and Oct 15, 2025\.$/);
+  assert.match(text({ windowStart: '10-15' }), /0 of 3 entries on Oct 15, 2025\.$/);
+  assert.match(text({ windowStart: '02-01', windowEnd: '02-29' }), /between Feb 1 and Feb 28, 2025\.$/);
+  assert.deepEqual(run({ ...input, targets: [target({ ...AUTUMN, amount: 1 })] }), []);
+});
+
+test('a target unmet only because entries are excluded points at the log entries', async () => {
+  const input = await clean();
+  input.log.push(count('c2', '2025-09-01'), count('c3', '2025-09-08'));
+  input.report.excludedLogIds = ['c3'];
+  input.targets = [target()];
+  assert.deepEqual(ids(input), ['target-not-met:t1', 'excluded-entries']);
+  assert.deepEqual(run(input)[0], {
+    id: 'target-not-met:t1', group: 'evidence', level: 'problem', practice: 'Census',
+    text: 'Your target “Spotlight counts” for “Making census counts to determine population” is met in the Activity Log ' +
+      'but not in this report, because of log entries excluded from it: 2 of 3 entries in 2025.',
+    target: { type: 'section', id: 'logEntries' }
+  });
+  input.targets = [target({ ...AUTUMN, amount: 2 })];
+  assert.match(run(input)[0].text, /excluded from it: 1 of 2 entries between Aug 1 and Oct 15, 2025\.$/);
+  // Including it would not be enough: an entry is what is missing.
+  input.targets = [target({ amount: 4 })];
+  assert.match(run(input)[0].text, /is not met: 2 of 4 entries/);
+  assert.equal(run(input)[0].target.type, 'link');
+});
+
+test('only targets in force that year, for a practice ticked or planned, are checked', async () => {
+  const input = await clean();
+  assert.deepEqual(run({ ...input, targets: [target({ since: 2026 })] }), []);
+  assert.deepEqual(ids({ ...input, targets: [target({ since: 2020 })] }), ['target-not-met:t1']);
+
+  input.log.push({ id: 's', type: 'Supplemental Shelter', datetime: '2025-05-01', photos: ['p.jpg'] });
+  input.targets = [target({ practice: 'Supplemental Shelter' })];
+  assert.deepEqual(run(input), []);
+  tick(input.plan.qualifyingActivities, 'Supplemental Shelter');
+  assert.deepEqual(ids(input), ['target-not-met:t1', 'plan-not-ticked:Supplemental Shelter']);
+  input.plan.qualifyingActivities = {};
+  tick(input.report.qualifyingActivities, 'Supplemental Shelter');
+  assert.ok(ids(input).includes('target-not-met:t1'));
+});
+
+test('a practice with nothing to show is not reported again for its targets', async () => {
+  const input = await clean();
+  tick(input.plan.qualifyingActivities, 'Supplemental Shelter');
+  input.log.shift();
+  input.report.excludedLogIds = ['e1'];
+  input.targets = ['Habitat Control', 'Census', 'Supplemental Shelter'].map((practice) => target({ id: practice, practice }));
+  input.targets.push(target({ id: 'met if included', amount: 1 }));
+  assert.deepEqual(ids(input), ['no-entries:Habitat Control', 'all-excluded:Census', 'plan-not-done:Supplemental Shelter', 'excluded-entries']);
+});
+
+test('unmet targets come after the other evidence problems and before the notes, in practice order', async () => {
+  const input = await clean();
+  tick(input.plan.qualifyingActivities, 'Supplemental Shelter');
+  input.log[0].photos = [];
+  input.targets = [
+    target({ id: 'w', practice: 'Supplemental Water' }), target({ id: 'c1' }),
+    target({ id: 'h', practice: 'Habitat Control' }), target({ id: 'c2' })
+  ];
+  assert.deepEqual(ids(input), ['plan-not-done:Supplemental Shelter',
+    'target-not-met:h', 'target-not-met:c1', 'target-not-met:c2', 'target-not-met:w', 'no-photos:Habitat Control']);
+});
+
+test('malformed targets are ignored', async () => {
+  const input = await clean();
+  input.targets = [null, undefined, 5, 'x', {}, target({ practice: 'Fishing' }), target({ since: undefined }),
+    target({ since: null }), target({ amount: undefined }), target({ amount: 'x' }), target({ unit: 'counts' })];
+  assert.deepEqual(run(input), []);
+  input.targets.push(target());
+  assert.deepEqual(ids(input), ['target-not-met:t1']);
+});
+
+test('without a list of targets, or a log, the findings are as they were', async () => {
+  const input = await clean();
+  input.log[0].photos = [];
+  for (const targets of [undefined, null, { error: 'x' }, []]) {
+    assert.deepEqual(run({ ...input, targets }), run(input));
+  }
+  assert.deepEqual(ids(input), ['no-photos:Habitat Control']);
+  assert.deepEqual(run({ ...input, log: null, targets: [target()] }), []);
+});
+
+test('targets.js is found on the page, and the rule is skipped when it is not there', async () => {
+  const input = JSON.stringify({ ...(await clean()), year: YEAR, targets: [target()] });
+  for (const [scripts, expected] of [[['targets.js'], ['target-not-met:t1']], [[], []]]) {
+    const browser = await createBrowser({ scripts: ['report-check.js', 'practices.js', ...scripts] });
+    assert.deepEqual(plain(browser.run('ReportCheck.check(' + input + ').map(function(f) { return f.id; })')), expected);
+  }
+});
+
 test('without an Activity Log only the form is checked', async () => {
   for (const log of [undefined, null, { error: 'x' }]) {
     assert.deepEqual(run({ ...(await clean()), log }), []);

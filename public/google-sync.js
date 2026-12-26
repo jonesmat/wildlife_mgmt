@@ -462,6 +462,11 @@
   }
   var esc = window.escHtml; // ui.js loads before this file on every page
 
+  // How a plan target is named in the conflict dialog: "Census: Spotlight counts"
+  function targetName(t) {
+    return [t && t.practice, t && t.label].filter(Boolean).join(': ') || 'target';
+  }
+
   // ── Conflict diff ──
   // Human summary of how the two archives differ, so the conflict dialog can
   // say what would actually be gained or lost by each choice.
@@ -507,6 +512,7 @@
     compare(L.pois, R.pois, 'point of interest', 'points of interest', nameLabel);
     compare(L.reminders, R.reminders, 'reminder', 'reminders', function(x) { return '“' + ((x && x.text) || 'reminder') + '”'; });
     compare(L.customEvents, R.customEvents, 'calendar event', 'calendar events', nameLabel);
+    compare(L.targets, R.targets, 'plan target', 'plan targets', function(x) { return '\u201c' + targetName(x) + '\u201d'; });
     compare(L.propertyImages, R.propertyImages, 'property image', 'property images', null);
 
     var lr = L.reports || {}, rr = R.reports || {};
@@ -530,8 +536,8 @@
   // different fields of the same record, additions on both sides) merge
   // cleanly; only a field changed differently on both sides — or an edit
   // colliding with a delete — is a conflict.
-  var DATA_COLLECTIONS = ['log', 'bucks', 'routes', 'censusCampaigns', 'propertyImages', 'assets', 'pois', 'reminders', 'customEvents'];
-  var DATA_SPECIAL = { log: 1, bucks: 1, routes: 1, censusCampaigns: 1, propertyImages: 1, assets: 1, pois: 1, reminders: 1, customEvents: 1, reports: 1, reportsMeta: 1, lastModifiedAt: 1, planUpdatedAt: 1 };
+  var DATA_COLLECTIONS = ['log', 'bucks', 'routes', 'censusCampaigns', 'propertyImages', 'assets', 'pois', 'reminders', 'customEvents', 'targets'];
+  var DATA_SPECIAL = { log: 1, bucks: 1, routes: 1, censusCampaigns: 1, propertyImages: 1, assets: 1, pois: 1, reminders: 1, customEvents: 1, targets: 1, reports: 1, reportsMeta: 1, lastModifiedAt: 1, planUpdatedAt: 1 };
 
   //
   // `prefer` ('local', the default, or 'remote') says which side wins those
@@ -580,7 +586,8 @@
     }
 
     function recLabel(rec, kind) {
-      var name = (rec && (rec.name || rec.text || rec.type)) || 'record';
+      var name = kind === 'plan target' ? targetName(rec)
+        : (rec && (rec.name || rec.text || rec.type)) || 'record';
       return kind + ' \u201c' + name + '\u201d';
     }
 
@@ -591,7 +598,7 @@
     }
 
     DATA_COLLECTIONS.forEach(function(name) {
-      var kind = { log: 'log entry', bucks: 'buck', routes: 'route', censusCampaigns: 'census campaign', propertyImages: 'property image', assets: 'asset', pois: 'point of interest', reminders: 'reminder', customEvents: 'calendar event' }[name];
+      var kind = { log: 'log entry', bucks: 'buck', routes: 'route', censusCampaigns: 'census campaign', propertyImages: 'property image', assets: 'asset', pois: 'point of interest', reminders: 'reminder', customEvents: 'calendar event', targets: 'plan target' }[name];
       var bm = byId(B[name]), lm = byId(L[name]), rm = byId(R[name]);
       var seen = {};
       var out = [];
@@ -848,7 +855,7 @@
 
   // True only for a device that holds nothing the user created — a fresh
   // install, or one that was just cleared.
-  var USER_COLLECTIONS = ['log', 'propertyImages', 'bucks', 'routes', 'censusCampaigns', 'assets', 'pois', 'reminders', 'customEvents'];
+  var USER_COLLECTIONS = ['log', 'propertyImages', 'bucks', 'routes', 'censusCampaigns', 'assets', 'pois', 'reminders', 'customEvents', 'targets'];
   function archiveIsEmpty(a) {
     var d = (a && a.data) || {};
     if (d.planUpdatedAt || d.calendar || d.rainfallHistory) return false;
