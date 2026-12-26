@@ -100,6 +100,7 @@ function renderActivitiesPrint(a, prefix) {
           <div class="indent field-row" style="margin-top:3pt">
             ${field('Seeding mixture', hc.seedingMixture)}
             <div class="field">Fertilized: ${cbItem('Yes', String(hc.reseededFertilized)==='true')} ${cbItem('No', String(hc.reseededFertilized)==='false')}</div>
+            <div class="field">Weed control needed: ${cbItem('Yes', String(hc.reseededWeedControl)==='true')} ${cbItem('No', String(hc.reseededWeedControl)==='false')}</div>
           </div>
           <div class="indent"><em>Additional Information:</em> ${esc(hc.reseededInfo)}</div>`)}
 
@@ -122,6 +123,9 @@ function renderActivitiesPrint(a, prefix) {
           <div class="indent"><em>Additional Information:</em> ${esc(hc.brushInfo)}</div>`)}
 
         ${activityRow('Fence Modification', hc.fenceModification, `
+          <div class="indent">
+            Target species: ${cbItem('Pronghorn antelope', hc.fenceTargetSpecies==='pronghorn')} ${cbItem('Bighorn sheep', hc.fenceTargetSpecies==='bighorn')}
+          </div>
           <div class="indent">${esc(hc.fenceInfo)}</div>`)}
 
         ${activityRow('Riparian Management and Enhancement', hc.riparian, `
@@ -161,7 +165,8 @@ function renderActivitiesPrint(a, prefix) {
           <div class="indent field-row">
             ${field('Species being controlled', hc.prescribedControlSpecies)}
             ${field('Method of control', hc.prescribedControlMethod)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(hc.prescribedControlInfo)}</div>`)}
 
         ${activityRow('Wildlife Restoration', hc.wildlifeRestoration, `
           <div class="indent checkbox-row">
@@ -171,7 +176,8 @@ function renderActivitiesPrint(a, prefix) {
           <div class="indent field-row">
             ${field('Target species', hc.restorationTargetSpecies)}
             ${field('Method', hc.restorationMethod)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(hc.restorationInfo)}</div>`)}
       </div>
     </div>
 
@@ -194,7 +200,8 @@ function renderActivitiesPrint(a, prefix) {
             ${field('Acres annually', ec.gullyAcresAnnual)}
             ${field('Planned date', ec.gullyDate)}
           </div>
-          <div class="indent">${field('Seeding mix', ec.gullySeedingMix)}</div>`)}
+          <div class="indent">${field('Seeding mix', ec.gullySeedingMix)}</div>
+          <div class="indent"><em>Additional Information:</em> ${esc(ec.gullyInfo)}</div>`)}
 
         ${activityRow('Streamside, Pond, and Wetland Revegetation', ec.streamside, `
           <div class="indent checkbox-row">
@@ -208,7 +215,8 @@ function renderActivitiesPrint(a, prefix) {
           <div class="indent field-row">
             ${field('Other', ec.streamsideOther)}
             ${field('Planned date', ec.streamsideDate)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(ec.streamsideInfo)}</div>`)}
 
         ${activityRow('Herbaceous/Woody Plant Establishment on Critical Areas', ec.plantEstablishment, `
           <div class="indent checkbox-row">
@@ -218,7 +226,8 @@ function renderActivitiesPrint(a, prefix) {
             ${cbItem('Improve wildlife habitat', ec.peWildlifeHabitat)}
             ${cbItem('Conservation/no-till', ec.peNoTill)}
             ${cbItem('Manage CRP cover', ec.peCRP)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(ec.plantEstablishmentInfo)}</div>`)}
 
         ${activityRow('Dike/Levee Construction/Management', ec.dikeLevee, `
           <div class="indent checkbox-row">
@@ -226,7 +235,8 @@ function renderActivitiesPrint(a, prefix) {
             ${cbItem('Revegetating/stabilize', ec.dikeReveg)}
             ${cbItem('Install water control structure', ec.dikeWaterControl)}
             ${cbItem('Fencing', ec.dikeFencing)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(ec.dikeInfo)}</div>`)}
 
         ${activityRow('Establish Water Diversion', ec.waterDiversion, `
           <div class="indent">
@@ -237,7 +247,8 @@ function renderActivitiesPrint(a, prefix) {
           <div class="indent field-row" style="margin-top:3pt">
             ${field('Native vegetation', ec.waterDiversionNative)}
             ${field('Crop', ec.waterDiversionCrop)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(ec.waterDiversionInfo)}</div>`)}
       </div>
     </div>
 
@@ -290,7 +301,8 @@ function renderActivitiesPrint(a, prefix) {
             ${cbItem('Prairie pothole restoration', sw.mwPrairiePothole)}
             ${cbItem('Moist soil management units', sw.mwMoistSoil)}
           </div>
-          <div class="indent">${field('Planned date', sw.marshDate)}</div>`)}
+          <div class="indent">${field('Planned date', sw.marshDate)}</div>
+          <div class="indent"><em>Additional Information:</em> ${esc(sw.marshInfo)}</div>`)}
 
         ${activityRow('Well/Trough/Windmill/Other Wildlife Watering Facilities', sw.wellTrough, `
           <div class="indent checkbox-row">
@@ -334,13 +346,14 @@ function renderActivitiesPrint(a, prefix) {
             <div class="field">Irrigated: ${cbItem('Yes', String(sf.foodPlotIrrigated)==='true')} ${cbItem('No', String(sf.foodPlotIrrigated)==='false')}</div>
           </div>
           <div class="indent field-row">
-            ${field('Cool season annual crops', sf.coolSeasonCropsDetail)}
-            ${field('Warm season annual crops', sf.warmSeasonCropsDetail)}
+            ${field(cbItem('Cool season annual crops', sf.coolSeasonCrops), sf.coolSeasonCropsDetail)}
+            ${field(cbItem('Warm season annual crops', sf.warmSeasonCrops), sf.warmSeasonCropsDetail)}
           </div>
           <div class="indent field-row">
-            ${field('Annual mix of native plants', sf.annualNativeMixDetail)}
-            ${field('Perennial mix of native plants', sf.perennialNativeMixDetail)}
-          </div>`)}
+            ${field(cbItem('Annual mix of native plants', sf.annualNativeMix), sf.annualNativeMixDetail)}
+            ${field(cbItem('Perennial mix of native plants', sf.perennialNativeMix), sf.perennialNativeMixDetail)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(sf.foodPlotInfo)}</div>`)}
 
         ${activityRow('Feeders and Mineral Supplementation', sf.feeders, `
           <div class="indent">
@@ -360,14 +373,16 @@ function renderActivitiesPrint(a, prefix) {
           <div class="indent">
             Year round: ${cbItem('Yes', String(sf.feederYearRound)==='true')} ${cbItem('No', String(sf.feederYearRound)==='false')}
             &nbsp; If not: ${esc(sf.feederWhen)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(sf.feederInfo)}</div>`)}
 
         ${activityRow('Managing Tame Pasture, Old Fields and Croplands', sf.tamePasture, `
           <div class="indent checkbox-row">
             ${cbItem('Overseeding legumes/small grains', sf.tamePastureOverseeding)}
             ${cbItem('Periodic disturbance', sf.tamePastureDisturbance)}
             ${cbItem('Conservation/no-till', sf.tamePastureNoTill)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(sf.tamePastureInfo)}</div>`)}
 
         ${activityRow('Transition Management of Tame Grass Monocultures', sf.tameGrass, `
           <div class="indent">
@@ -389,13 +404,15 @@ function renderActivitiesPrint(a, prefix) {
             ${cbItem('Cavity type', ss.nestBoxCavity)} # ${esc(ss.nestBoxCavityCount)}
             &nbsp; ${cbItem('Bat boxes', ss.nestBoxBat)} # ${esc(ss.nestBoxBatCount)}
             &nbsp; ${cbItem('Raptor pole', ss.nestBoxRaptor)} # ${esc(ss.nestBoxRaptorCount)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(ss.nestBoxInfo)}</div>`)}
 
         ${activityRow('Brush Piles and Slash Retention', ss.brushPiles, `
           <div class="indent">
             ${cbItem('Slash', ss.brushPileType==='slash')} ${cbItem('Brush piles', ss.brushPileType==='brushPiles')}
             &nbsp; Number per acre: ${esc(ss.brushPilePerAcre)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(ss.brushPileInfo)}</div>`)}
 
         ${activityRow('Fence Line Management', ss.fenceLineMgmt, `
           <div class="indent field-row">
@@ -404,7 +421,8 @@ function renderActivitiesPrint(a, prefix) {
           </div>
           <div class="indent">
             Plant type: ${cbItem('Trees', ss.flTrees)} ${cbItem('Shrubs', ss.flShrubs)} ${cbItem('Forbs', ss.flForbs)} ${cbItem('Grasses', ss.flGrasses)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(ss.fenceLineInfo)}</div>`)}
 
         ${activityRow('Hay Meadow, Pasture and Cropland Management for Wildlife', ss.hayMeadow, `
           <div class="indent field-row">
@@ -423,30 +441,35 @@ function renderActivitiesPrint(a, prefix) {
             ${cbItem('Deferred mowing', ss.deferredMowing)} Period: ${esc(ss.deferredMowingPeriod)}
             &nbsp; ${cbItem('Mowing', ss.mowing)} Acres: ${esc(ss.mowingAcres)}
             &nbsp; ${cbItem('No till/minimum till', ss.noTill)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(ss.hayMeadowInfo)}</div>`)}
 
         ${activityRow('Half-Cutting Trees or Shrubs', ss.halfCutting, `
           <div class="indent field-row">
             ${field('Acreage treated annually', ss.halfCuttingAcres)}
             ${field('Number of half-cuts annually', ss.halfCuttingCount)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(ss.halfCuttingInfo)}</div>`)}
 
         ${activityRow('Woody Plant/Shrub Establishment', ss.woodyPlant, `
           <div class="indent">
             Pattern: ${cbItem('Block', ss.woodyPattern==='block')} ${cbItem('Mosaic', ss.woodyPattern==='mosaic')} ${cbItem('Strips', ss.woodyPattern==='strips')}
+            &nbsp; Strip width: ${esc(ss.woodyStripsWidth)}
           </div>
           <div class="indent field-row">
             ${field('Acreage/length', ss.woodyAcresLength)}
             ${field('Spacing', ss.woodySpacing)}
             ${field('Species used', ss.woodySpecies)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(ss.woodyInfo)}</div>`)}
 
         ${activityRow('Natural Cavity/Snag Development', ss.snagDevelopment, `
           <div class="indent field-row">
             ${field('Species of snag', ss.snagSpecies)}
             ${field('Size of snags', ss.snagSize)}
             ${field('Number/acre', ss.snagPerAcre)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(ss.snagInfo)}</div>`)}
       </div>
     </div>
 
@@ -464,7 +487,8 @@ function renderActivitiesPrint(a, prefix) {
             ${field('Date A', ce.spotlightDateA)}
             ${field('Date B', ce.spotlightDateB)}
             ${field('Date C', ce.spotlightDateC)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(ce.spotlightInfo)}</div>`)}
 
         ${activityRow('Standardized Incidental Observations', ce.incidentalObservations, `
           <div class="indent field-row">
@@ -474,20 +498,23 @@ function renderActivitiesPrint(a, prefix) {
             From: ${cbItem('Feeders', ce.incidentalFeeders)} ${cbItem('Food plots', ce.incidentalFoodPlots)}
             ${cbItem('Blinds', ce.incidentalBlinds)} ${cbItem('Vehicle', ce.incidentalVehicle)}
             &nbsp; Dates: ${esc(ce.incidentalDates)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(ce.incidentalInfo)}</div>`)}
 
         ${activityRow('Stand Counts of Deer (5 one-hour counts per stand required)', ce.standCounts, `
           <div class="indent field-row">
             ${field('Number of stands', ce.standCountStands)}
             ${field('Dates', ce.standCountDates)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(ce.standCountInfo)}</div>`)}
 
         ${activityRow('Aerial Counts', ce.aerialCounts, `
           <div class="indent field-row">
             ${field('Species counted', ce.aerialSpecies)}
             <div class="field">Type: ${cbItem('Helicopter', ce.aerialType==='helicopter')} ${cbItem('Fixed-wing', ce.aerialType==='fixedWing')}</div>
             <div class="field">Coverage: ${cbItem('Total', ce.aerialCoverage==='total')} ${cbItem('50%', ce.aerialCoverage==='50pct')} ${cbItem('Other', ce.aerialCoverage==='other')}</div>
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(ce.aerialInfo)}</div>`)}
 
         ${activityRow('Track Counts', ce.trackCounts, `
           <div class="indent checkbox-row">
@@ -501,7 +528,8 @@ function renderActivitiesPrint(a, prefix) {
           <div class="indent checkbox-row">
             ${cbItem('Deer', ce.daylightDeer)} ${cbItem('Turkey', ce.daylightTurkey)}
             ${cbItem('Dove', ce.daylightDove)} ${cbItem('Quail', ce.daylightQuail)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Other / Additional Information:</em> ${esc(ce.daylightInfo)}</div>`)}
 
         ${activityRow('Harvest Data Collection/Record Keeping', ce.harvestData, `
           <div class="indent checkbox-row">
@@ -509,7 +537,8 @@ function renderActivitiesPrint(a, prefix) {
             ${cbItem('Age', ce.harvestAge)} ${cbItem('Weight', ce.harvestWeight)}
             ${cbItem('Sex', ce.harvestSex)} ${cbItem('Antler data', ce.harvestAntler)}
             ${cbItem('Harvest date', ce.harvestDate)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(ce.harvestInfo)}</div>`)}
 
         ${activityRow('Browse Utilization Surveys (thirty 12-foot circular plots required)', ce.browseUtilization, `
           <div class="indent"><em>Additional Information:</em> ${esc(ce.browseInfo)}</div>`)}
@@ -518,13 +547,15 @@ function renderActivitiesPrint(a, prefix) {
           <div class="indent field-row">
             ${field('Species', ce.endangeredSpecies)}
             ${field('Method and dates', ce.endangeredMethod)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(ce.endangeredInfo)}</div>`)}
 
         ${activityRow('Census and Monitoring of Nongame Wildlife Species', ce.nongameCensus, `
           <div class="indent field-row">
             ${field('Species', ce.nongameSpecies)}
             ${field('Method and dates', ce.nongameMethod)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Additional Information:</em> ${esc(ce.nongameInfo)}</div>`)}
 
         ${activityRow('Miscellaneous Counts', ce.miscCounts, `
           <div class="indent">${field('Species being counted', ce.miscSpecies)}</div>
@@ -545,7 +576,8 @@ function renderActivitiesPrint(a, prefix) {
             ${cbItem('Turkey hen/poultry counts', ce.miscTurkeyHen)}
             ${cbItem('Waterfowl/water bird counts', ce.miscWaterfowl)}
             ${cbItem('Alligator nest/census counts', ce.miscAlligator)}
-          </div>`)}
+          </div>
+          <div class="indent"><em>Other / Additional Information:</em> ${esc(ce.miscInfo)}</div>`)}
       </div>
     </div>
   `;
