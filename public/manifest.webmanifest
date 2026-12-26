@@ -1,0 +1,24 @@
+{
+  "id": "/",
+  "name": "Ranch Wildlife Management Tool (Unofficial)",
+  "short_name": "Wildlife Mgt",
+  "description": "Unofficial record-keeping tool for Texas landowners under the 1-D-1 wildlife tax valuation. Log activities and photos, and prepare PWD 885 plans and PWD 888 annual reports. Not affiliated with the Texas Parks and Wildlife Department.",
+  "lang": "en-US",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f0f2f5",
+  "theme_color": "#1a4a1a",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "New entry", "url": "/activity#new" },
+    { "name": "Quick photo entry", "short_name": "Quick photo", "url": "/activity#quick" },
+    { "name": "Annual reports", "short_name": "Reports", "url": "/reports" }
+  ]
+}

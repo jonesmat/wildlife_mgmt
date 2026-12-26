@@ -169,6 +169,30 @@ test('plan targets: additions, clashing edits and an edit against a delete', () 
   assert.deepEqual(run(side(), side(R), 'remote').archive.data.targets, [R]);
 });
 
+test('reference points on an image: one side\'s are kept, both sides\' clash as a list', () => {
+  const img = { id: 'p1', filename: 'map.png', name: 'Map' };
+  const geo = (...ids) => ({ aspect: 1.6, points: ids.map((id) => ({ id, x: 0.1, y: 0.2, lat: 30, lon: -98 })) });
+  const run = (b, l, r, prefer) => plain(gsync._mergeArchives({ data: { propertyImages: [b] } },
+    { data: { propertyImages: [l] } }, { data: { propertyImages: [r] } }, prefer));
+
+  const added = { ...img, geo: geo('a', 'b') };
+  for (const [l, r] of [[added, img], [img, added], [added, { ...img, name: 'New' }]]) {
+    const { conflicts, archive } = run(img, l, r);
+    assert.deepEqual(conflicts, []);
+    assert.deepEqual(archive.data.propertyImages, [{ ...added, name: r.name }]);
+  }
+  assert.deepEqual(run(added, img, added).archive.data.propertyImages, [img], 'clearing them is kept too');
+
+  const L = { ...img, geo: geo('a', 'l') }, R = { ...img, name: 'New', geo: geo('a', 'r') };
+  for (const base of [img, added]) {
+    for (const [prefer, winner] of [['local', L], ['remote', R]]) {
+      const { conflicts, archive } = run(base, L, R, prefer);
+      assert.deepEqual(conflicts, ['property image “Map” — “geo.points”']);
+      assert.deepEqual(archive.data.propertyImages, [{ ...winner, name: 'New' }]);
+    }
+  }
+});
+
 test('the whole-copy comparison names a plan target', () => {
   const target = { id: 't', practice: 'Census', label: 'Counts' };
   assert.deepEqual(plain(gsync._diffArchives({ data: { targets: [target] } }, { data: {} })),

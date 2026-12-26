@@ -9,7 +9,7 @@
 // the optional Google Drive sync (/oauth/* and *.googleapis.com) is always
 // network-only.
 
-var CACHE = 'wm-shell-v11';
+var CACHE = 'wm-shell-v13';
 
 // Core shell precached on install so the app opens offline even on a page the
 // user hasn't visited yet. Parameterized routes (/report/:year, /yearbook/:year)
@@ -19,10 +19,11 @@ var SHELL = [
   '/map', '/trends', '/history', '/privacy', '/terms', '/plan-print',
   '/theme.js', '/store.js', '/ui.js', '/practices.js', '/report-check.js',
   '/plan-check.js', '/check-panel.js',
-  '/targets.js', '/practice-history.js', '/dialog.js', '/google-sync.js', '/spa.js',
+  '/targets.js', '/practice-history.js', '/geo.js', '/locate.js', '/dialog.js', '/google-sync.js', '/spa.js',
   '/photo-source.js', '/help.js', '/welcome.js', '/version.js', '/activities-form.js',
   '/print-helpers.js', '/aging-art.js', '/form-shared.css', '/print-shared.css', '/mobile.css',
-  '/favicon.svg'
+  '/favicon.svg', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',
+  '/icons/icon-maskable-512.png', '/icons/apple-touch-icon.png'
 ];
 
 self.addEventListener('install', function(ev) {

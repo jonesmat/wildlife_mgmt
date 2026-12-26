@@ -11,7 +11,7 @@
       title: 'Home Dashboard',
       slides: [
         { icon: '🌿', title: 'Your launch pad',
-          text: 'The big tiles are the core workflow — log, plan, report. The ranch tools sit just below, and the cards under them give you the state of the ranch at a glance.',
+          text: 'The big tiles are the core workflow — log, plan, report. The ranch tools sit just below, and the cards under them give you the state of the ranch at a glance. On a phone, the 📷 button starts an entry from a photo — take it, pick the type, save.',
           chips: ['📓 Activity Log', '📋 Plan', '🗓️ Reports', '🦌 Buck Watch', '🔧 Assets', '🗺️ Map', '📈 Trends'] },
         { icon: '🎯', title: 'Track your practices',
           text: 'The ring shows which practices in your plan have a log entry this year — or 3 of 7 if your plan names none. Set yearly targets in the plan and a practice counts only once they are met. It can’t judge whether you met the required level.',
@@ -38,13 +38,13 @@
       title: 'Activity Log',
       slides: [
         { icon: '📓', title: 'The heart of the app',
-          text: 'A dated journal of everything you do on the place. Log it when it happens, and every report, chart, and dashboard builds itself.',
-          chips: ['+ New Entry'] },
+          text: 'A dated journal of everything you do on the place. Log it when it happens, and every report, chart, and dashboard builds itself. Short on time? 📷 Quick Entry needs only a photo and a type — add the details later from its card.',
+          chips: ['+ New Entry', '📷 Quick Entry'] },
         { icon: '🗂️', title: 'One type per job',
           text: 'Pick the entry type that matches the work — each has its own fields, and each feeds the right place downstream.',
           chips: ['🎯 Harvest', '👀 Sighting', '🌳 Practices', '📊 Census', '🌧️ Rainfall', '🔧 Maintenance', '🛒 Purchase'] },
         { icon: '📷', title: 'Capture the proof',
-          text: 'Photos, a pinned spot on the map, and an optional dollar cost turn a note into documentation an appraiser respects.',
+          text: 'Photos, a pinned spot on the map, and an optional dollar cost turn a note into documentation an appraiser respects. Out on the property, 📍 Use my location drops the pin where you’re standing.',
           points: ['Photos print inside the annual report', 'Pins power the Property Map', 'Costs roll up into your investment totals'],
           chips: ['📍 Set Location', '📷 Add Photo', 'Cost ($)'] },
         { icon: '🔗', title: 'Where entries flow',
@@ -236,7 +236,10 @@
           chips: ['Property', 'Routes'] },
         { icon: '📍', title: 'Name the spots you reuse',
           text: 'Add stands, feeders, tanks and gates as Points of Interest. Log entries can then pick one as their location instead of clicking the map, and moving a point moves its entries with it.',
-          chips: ['Points of Interest', '📍 North Ridge Stand'] }
+          chips: ['Points of Interest', '📍 North Ridge Stand'] },
+        { icon: '🛰️', title: 'Tie the image to the ground',
+          text: 'In Property, mark two or three spots on the image and give each its coordinates. Stand there and tap, or paste them from a map app. A phone can then drop a pin where you’re standing.',
+          chips: ['Add a reference point', 'Show where I am'] }
       ]
     },
     assets: {

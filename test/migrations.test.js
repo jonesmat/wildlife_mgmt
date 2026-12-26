@@ -42,6 +42,13 @@ test('a damaged targets section is repaired', async () => {
   assert.deepEqual((await migrated({ targets: [null, 'x', 5, [1], { id: '1' }] })).targets, [{ id: '1' }]);
 });
 
+test('a damaged calibration is dropped from its image, a sound one is left alone', async () => {
+  const geo = { aspect: 1.6, points: [{ id: '1', x: 5 }] };
+  const images = [null, 'x', 5, [], {}, { points: {} }].map((bad, i) => ({ id: String(i), geo: bad }));
+  assert.deepEqual((await migrated({ propertyImages: [...images, null, { id: 'ok', geo }] })).propertyImages,
+    [...images.map(({ id }) => ({ id })), null, { id: 'ok', geo }]);
+});
+
 test('settings without a photo quality get the default and keep the rest', async () => {
   assert.deepEqual((await migrated({ settings: { theme: 'dark' } })).settings,
     { theme: 'dark', photoQuality: 'balanced' });
