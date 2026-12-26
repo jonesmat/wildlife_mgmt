@@ -2,7 +2,8 @@
 // before it is filed. Attached as window.ReportCheck.
 //
 // Pure functions only: no DOM, so Node can require() it too. Which log entries
-// count for which practice comes from practices.js, looked up when check() runs.
+// count for which practice comes from practices.js, and progress toward the
+// owner's yearly targets from targets.js; both are looked up when check() runs.
 (function() {
   var SCOPE_NOTE = 'This checks the paperwork: what is filled in on this report and what your ' +
     'Activity Log holds. It can’t tell whether each practice met the level that your plan ' +
@@ -26,6 +27,8 @@
     ['name', 'owner name'], ['address', 'mailing address'], ['cityStateZip', 'city/state/ZIP'],
     ['majorityCounty', 'majority county'], ['accountNumber', 'account number']
   ];
+
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   function isBlank(v) {
     return v === null || v === undefined || String(v).trim() === '';
@@ -52,8 +55,8 @@
 
   function section(id) { return { type: 'section', id: id }; }
   function link(href, label) { return { type: 'link', href: href, label: label }; }
-  function addEntry(practice, label) {
-    return link('/activity#log-' + encodeURIComponent(practice), label || 'Add an entry');
+  function addEntry(type, label) {
+    return link('/activity#log-' + encodeURIComponent(type), label || 'Add an entry');
   }
 
   // Census backed by harvest records and no count. A legacy Activity entry
@@ -65,6 +68,26 @@
     return ev.harvests > 0 && ev.harvests + ev.purchases === ev.count;
   }
 
+  // targets.js's API: the page's copy, or in Node the module itself. Undefined
+  // on a page that hasn't loaded it.
+  function targetsApi() {
+    if (typeof window !== 'undefined') return window.Targets;
+    return require('./targets.js');
+  }
+
+  // '2025-08-01' → 'Aug 1', the app's short date style
+  function dayMonth(date) {
+    return MONTHS[date.slice(5, 7) - 1] + ' ' + +date.slice(8, 10);
+  }
+
+  // When a target's entries have to be dated: "in 2025", or its window in that
+  // year (from progress()), "between Aug 1 and Oct 15, 2025".
+  function period(win, year) {
+    if (!win) return 'in ' + year;
+    if (win.start === win.end) return 'on ' + dayMonth(win.start) + ', ' + year;
+    return 'between ' + dayMonth(win.start) + ' and ' + dayMonth(win.end) + ', ' + year;
+  }
+
   // The findings for one report, in display order; [] when there are none.
   //   report     data.reports[year]
   //   plan       data.plan
@@ -72,7 +95,10 @@
   //              nothing to judge, so no 'evidence' findings are made: the
   //              caller must say those checks did not run.
   //   year       the report's year
+  //   targets    the owner's yearly targets (any years). When it isn't an array
+  //              they are not checked: the caller must say so.
   //   practices  practices.js's API (default: window.Practices)
+  //   targetsApi targets.js's API (default: window.Targets)
   // Each finding: { id, group: 'form'|'evidence', level: 'problem'|'note', text,
   //   practice (when it is about one), target: { type: 'section', id } |
   //   { type: 'link', href, label } }
@@ -153,6 +179,33 @@
         'Your plan commits to ' + quoted(p) + ', but it isn’t ticked in Part II and nothing is logged for it in ' + year + '.',
         addEntry(p), p);
     });
+
+    // Yearly targets, for the practices that have no evidence problem above.
+    var T = Array.isArray(input.targets) ? input.targetsApi || targetsApi() : null;
+    if (T) {
+      var troubled = findings.filter(function(f) { return f.group === 'evidence'; })
+        .map(function(f) { return f.practice; });
+      P.PRACTICES.forEach(function(p) {
+        if (ticked.indexOf(p) === -1 && planned.indexOf(p) === -1) return;
+        if (troubled.indexOf(p) !== -1) return;
+        input.targets.forEach(function(t) {
+          if (!t || t.practice !== p || !T.appliesTo(t, year)) return;
+          var prog = T.progress(t, included, year);
+          // Without a usable amount and unit there is nothing to measure.
+          if (prog.met || !(prog.amount > 0) || !T.unitLabel(prog.unit, 1)) return;
+          var name = 'Your target “' + t.label + '” for ' + quoted(p);
+          var numbers = T.summary(t, prog) + ' ' + period(prog.window, year) + '.';
+          if (T.progress(t, entries, year).met) {
+            add('evidence', 'problem', 'target-not-met:' + t.id,
+              name + ' is met in the Activity Log but not in this report, because of log entries excluded from it: ' + numbers,
+              section('logEntries'), p);
+          } else {
+            add('evidence', 'problem', 'target-not-met:' + t.id,
+              name + ' is not met: ' + numbers, addEntry(t.entryType || p), p);
+          }
+        });
+      });
+    }
 
     planned.forEach(function(p) {
       if (!all[p].count) return;

@@ -9,6 +9,7 @@
 <script src="/store.js"></script>
 <script src="/ui.js"></script>
 <script src="/practices.js"></script>
+<script src="/targets.js"></script>
 <script src="/report-check.js"></script>
 <link rel="stylesheet" href="/form-shared.css">
 <script src="/google-sync.js"></script>
@@ -180,6 +181,7 @@ var reportLoaded = false;
 var planOwner = {};
 var checkPlan = null; // the plan, for the report check
 var checkLog = null;  // the whole Activity Log, for the report check; null until it has loaded
+var checkTargets = null; // the plan's yearly targets, for the report check; null until they have loaded
 var propImages = [];
 var allRoutes = [];
 
@@ -224,7 +226,14 @@ async function init() {
   populateForm(reportData);
   setupAutoSave();
   setupScrollSpy();
-  loadLogEntries().catch(err => console.error(err)).then(runCheck);
+  Promise.all([loadLogEntries(), loadTargets()].map(p => p.catch(err => console.error(err)))).then(runCheck);
+}
+
+async function loadTargets() {
+  const res = await fetch('/api/targets');
+  const targets = await res.json();
+  if (!res.ok || !Array.isArray(targets)) throw new Error(targets.error || 'Could not load targets');
+  checkTargets = targets;
 }
 
 function getNestedValue(obj, path) {
@@ -304,7 +313,7 @@ function runCheck() {
   const body = document.getElementById('checkBody');
   // Also called when a save or a load finishes, by when the page may be gone.
   if (!reportLoaded || !body) return [];
-  const findings = ReportCheck.check({ report: reportData, plan: checkPlan, log: checkLog, year: year });
+  const findings = ReportCheck.check({ report: reportData, plan: checkPlan, log: checkLog, targets: checkTargets, year: year });
 
   const problems = findings.filter(f => f.level === 'problem').length;
   const count = document.getElementById('checkCount');
@@ -313,13 +322,13 @@ function runCheck() {
 
   // Leave an unchanged list alone, so an autosave doesn't replace a button
   // just as it is being used.
-  const state = JSON.stringify([!!checkLog, findings]);
+  const state = JSON.stringify([!!checkLog, !!checkTargets, findings]);
   if (body.getAttribute('data-state') === state) return findings;
   body.setAttribute('data-state', state);
   body.textContent = '';
   CHECK_GROUPS.forEach(([group, question]) => {
     const rows = findings.filter(f => f.group === group).map(checkRow);
-    if (group === 'evidence' && !checkLog) rows.push(checkLogMissingLine());
+    if (group === 'evidence') rows.push(...checkMissingLines());
     if (!rows.length) return;
     const heading = document.createElement('div');
     heading.className = 'section-subtitle';
@@ -337,8 +346,12 @@ function checkLine(text) {
   return el;
 }
 
-function checkLogMissingLine() {
-  return checkLine('The Activity Log has not loaded, so these checks could not run. If this stays here, reload the page.');
+// What the evidence checks had to do without, one line each.
+function checkMissingLines() {
+  const lines = [];
+  if (!checkLog) lines.push(checkLine('The Activity Log has not loaded, so these checks could not run. If this stays here, reload the page.'));
+  if (!checkTargets) lines.push(checkLine('Your yearly targets have not loaded, so they were not checked. If this stays here, reload the page.'));
+  return lines;
 }
 
 function showCheckLine(text) {
@@ -377,7 +390,7 @@ function showCheckDialog(problems) {
   document.getElementById('checkDialogTitle').textContent =
     'Before you print: ' + problems.length + (problems.length === 1 ? ' thing' : ' things') + ' to look at';
   const rows = problems.map(checkRow);
-  if (!checkLog) rows.push(checkLogMissingLine());
+  rows.push(...checkMissingLines());
   document.getElementById('checkDialogBody').replaceChildren(...rows);
   document.getElementById('checkDialogScope').textContent = ReportCheck.SCOPE_NOTE;
   document.getElementById('checkDialog').style.display = 'flex';

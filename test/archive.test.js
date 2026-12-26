@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createBrowser, failNextDataWrite, plain } = require('./harness');
 
-const COLLECTIONS = ['log', 'propertyImages', 'routes', 'bucks', 'censusCampaigns', 'assets', 'pois', 'reminders', 'customEvents'];
+const COLLECTIONS = ['log', 'propertyImages', 'routes', 'bucks', 'censusCampaigns', 'assets', 'pois', 'reminders', 'customEvents', 'targets'];
 const jpeg = (b64) => ({ b64, mime: 'image/jpeg' });
 
 function sampleData() {
@@ -121,6 +121,36 @@ test('merge adds what is missing and keeps what is already here', async () => {
   assert.deepEqual(after.files, { ...before.files, '/photos/b.jpg': jpeg('QkJC') });
 });
 
+test('targets come back from a backup, and merging adds only new ones', async () => {
+  const b = await createBrowser();
+  const target = { practice: 'Census', label: 'Counts', amount: 3, unit: 'entries' };
+  const saved = (await b.api('POST', '/api/targets', { ...target, since: 2024 })).body;
+  const archive = (await b.api('GET', '/api/export')).body;
+  assert.deepEqual(archive.data.targets, [saved]);
+
+  await b.api('POST', '/api/clear-data');
+  assert.deepEqual((await b.api('GET', '/api/targets')).body, []);
+  await b.api('POST', '/api/import', { archive, mode: 'replace' });
+  assert.deepEqual((await b.api('GET', '/api/targets')).body, [saved]);
+
+  const added = { ...saved, id: 'new', label: 'Added' };
+  archive.data.targets = [{ ...saved, label: 'Theirs' }, null, added];
+  assert.equal((await b.api('POST', '/api/import', { archive, mode: 'merge' })).ok, true);
+  assert.deepEqual((await b.api('GET', '/api/targets')).body, [saved, added]);
+});
+
+test('a backup from before targets existed imports in both modes', async () => {
+  const b = await sampleBrowser();
+  const archive = (await b.api('GET', '/api/export')).body;
+  const { targets } = archive.data;
+  assert.equal(targets.length, 1);
+  delete archive.data.targets;
+  for (const [mode, expected] of [['merge', targets], ['replace', []]]) {
+    assert.equal((await b.api('POST', '/api/import', { archive, mode })).ok, true, mode);
+    assert.deepEqual((await b.api('GET', '/api/targets')).body, expected, mode);
+  }
+});
+
 test('a file that is not a sound backup is refused and nothing changes', async (t) => {
   const b = await sampleBrowser();
   const before = await b.dump();
@@ -132,6 +162,7 @@ test('a file that is not a sound backup is refused and nothing changes', async (
     'no data': archiveOf(undefined),
     'data is a list': archiveOf([]),
     'a null log entry': archiveOf({ log: [null] }),
+    'targets is text': archiveOf({ targets: 'x' }),
     'a text log entry': archiveOf({ log: ['x'] }),
     'files is a list': archiveOf(good, []),
     'photos is a list': archiveOf(good, { photos: [] }),

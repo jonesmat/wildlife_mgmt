@@ -10,6 +10,7 @@
 <script src="/store.js"></script>
 <script src="/ui.js"></script>
 <script src="/practices.js"></script>
+<script src="/targets.js"></script>
 <script src="/dialog.js"></script>
 <script src="/google-sync.js"></script>
 <script src="/spa.js"></script>
@@ -200,7 +201,20 @@
     cursor: pointer; transition: background 0.12s, color 0.12s;
   }
   .practice-chip.planned:hover { background: #e8f0e8; color: #1a4a1a; border-color: #b8d0b8; }
+  .practice-chip.started { background: white; color: #1a4a1a; border: 1px dashed #6f936f; }
   .practice-chip .chip-count { opacity: 0.65; font-weight: 400; }
+  .practice-targets { list-style: none; margin-top: 12px; }
+  .practice-target { font-size: 0.82rem; margin-bottom: 8px; }
+  .practice-target .pt-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
+  .practice-target .pt-name { min-width: 0; overflow-wrap: anywhere; }
+  .practice-target a { color: #1a4a1a; font-weight: 600; }
+  .practice-target .pt-sum { color: #555; }
+  .practice-target .pt-bar { height: 5px; border-radius: 3px; background: #e8ece5; overflow: hidden; margin: 3px 0 2px; }
+  .practice-target .pt-fill { height: 100%; background: #c9a227; }
+  .practice-target.met .pt-fill { background: #1a4a1a; }
+  .practice-target .pt-window { font-size: 0.76rem; color: #777; }
+  .practice-note { font-size: 0.78rem; color: #777; margin-top: 8px; }
+  .practice-note a { color: #1a4a1a; font-weight: 600; }
   .practice-warning {
     flex-basis: 100%; font-size: 0.82rem; color: #8b5a1a; background: #fdf5e8;
     border: 1px solid #ecd9b0; border-radius: 6px; padding: 7px 11px; margin-top: 4px;
@@ -251,7 +265,7 @@
 
 <button class="fab" onclick="spaGo('/activity#new')" aria-label="Add activity" title="Add activity">+</button>
 <div class="container">
-  <!-- Practices documented this year, against the plan's (or 3 of 7 if it names none) -->
+  <!-- Practices documented this year and progress toward the owner's targets, against the plan's (or 3 of 7 if it names none) -->
   <div class="card practice-card" id="practiceCard" style="display:none"></div>
 
   <!-- Primary actions: the 1-D-1 paperwork workflow -->
@@ -456,19 +470,33 @@
 
   // Reports what is documented, never that the owner qualifies: the app can't
   // judge whether a practice met the level the plan and TPWD guidelines call for.
-  function renderPracticeRing(entries, planPractices, now) {
+  // `targets` is the owner's list of yearly targets, or null when it couldn't be
+  // read. A practice with targets is complete once all of them are met; one
+  // without is complete once something is logged.
+  function renderPracticeRing(entries, planPractices, targets, now) {
     now = now || new Date();
     var year = String(now.getFullYear());
     var PRACTICES = Practices.PRACTICES;
     var stats = Practices.practiceEvidence(entries, year);
 
     function inPlan(p) { return planPractices.indexOf(p) >= 0; }
-    function isDone(p) { return stats[p].count > 0; }
     function label(p) { return Practices.PRACTICE_SHORT[p]; }
     var planned = PRACTICES.filter(inPlan);
     var unplanned = PRACTICES.filter(function(p) { return !inPlan(p); });
     var hasPlan = planned.length > 0;
     var tracked = hasPlan ? planned : PRACTICES;
+
+    // This year's targets for the tracked practices, in the order they list
+    var rows = practiceTargetRows(tracked, targets, entries, year, now);
+    var hasTargets = rows.length > 0;
+    var unmet = rows.filter(function(r) { return !r.progress.met; });
+    var status = {};               // practice → Targets.practiceStatus(), only for those with targets
+    rows.forEach(function(r) {
+      var p = r.target.practice;
+      if (!status[p]) status[p] = Targets.practiceStatus(targets, entries, year, p, now);
+    });
+    function isDone(p) { return status[p] ? status[p].state === 'met' : stats[p].count > 0; }
+
     var missing = tracked.filter(function(p) { return !isDone(p); });
     var n = tracked.length - missing.length;
     var total = tracked.length;
@@ -476,7 +504,7 @@
     // covered — a plan naming one or two can't carry the valuation on its own.
     var complete = hasPlan ? (!missing.length && total >= 3) : n >= 3;
 
-    // Compact SVG ring: share of the tracked practices with an entry
+    // Compact SVG ring: share of the tracked practices that are done
     var r = 27, c = 2 * Math.PI * r;
     var frac = n / total;
     var ring =
@@ -487,10 +515,12 @@
         '<text x="36" y="41" text-anchor="middle" font-size="16" font-weight="700" fill="#1a4a1a">' + n + '/' + total + '</text>' +
       '</svg>';
 
+    var doneWord = hasTargets ? ' complete in ' : ' documented in ';
     var headline = hasPlan
-      ? n + ' of ' + plural(total, 'plan practice', 'plan practices') + ' documented in ' + year
-      : n + ' of 7 practices documented in ' + year + (n >= 3 ? '' : ' — at least 3 are needed');
+      ? n + ' of ' + plural(total, 'plan practice', 'plan practices') + doneWord + year
+      : n + ' of 7 practices' + doneWord + year + (n >= 3 ? '' : ' — at least 3 are needed');
     var sub = 'Counts log entries — it can\'t tell whether each practice met the level your plan and regional guidelines call for.';
+    if (hasTargets) sub += ' Complete means your own targets are met or, where you set none, that something is logged.';
     var extras = hasPlan ? unplanned.filter(isDone) : [];
     if (extras.length) sub += ' Also logged: ' + extras.map(label).join(', ') + '.';
     if (!hasPlan) {
@@ -514,14 +544,17 @@
 
     var chips = planned.concat(unplanned).map(function(p) {
       var s = stats[p];
-      if (isDone(p)) {
+      var started = status[p] && status[p].state === 'started';
+      if (isDone(p) || started) {
         // Only the day part of the datetime, so no time zone can shift it
         var last = fmtDateShort(s.last.slice(0, 10));
         var title = (!hasPlan ? '' : inPlan(p) ? 'In your plan · ' : 'Not in your plan · ') +
+          (status[p] ? status[p].met + ' of ' + plural(status[p].total, 'target', 'targets') + ' met · ' : '') +
           plural(s.count, 'entry', 'entries') + ' this year' +
           (p === 'Census' ? censusEvidence(s) : '') +
           ', ' + (s.photos || 'none') + ' with photos' + (last ? ' · last ' + last : '');
-        return '<span class="practice-chip done" title="' + escAttr(title) + '">✓ ' + label(p) +
+        return '<span class="practice-chip ' + (started ? 'started' : 'done') + '" title="' + escAttr(title) + '">' +
+          (started ? '◐ ' : '✓ ') + label(p) +
           ' <span class="chip-count">· ' + s.count + '</span></span>';
       }
       return '<span class="practice-chip ' + (inPlan(p) ? 'planned' : 'todo') + '" title="' +
@@ -530,19 +563,35 @@
         ' onclick="spaGo(\'/activity#log-' + encodeURIComponent(p) + '\')">+ ' + label(p) + '</span>';
     }).join('');
 
+    // The first two things still to do, for the warning. Targets whose window has
+    // closed go last: there is less to be done about them.
+    function unmetNames() {
+      function isClosed(r) { return !!r.progress.window && r.progress.window.state === 'closed'; }
+      function name(r) { return escHtml(r.target.label) + ' (' + escHtml(r.summary) + ')'; }
+      var todo = unmet.filter(function(r) { return !isClosed(r); }).map(name)
+        .concat(hasPlan ? missing.filter(function(p) { return !status[p]; })
+          .map(function(p) { return label(p) + ' (nothing logged)'; }) : [])
+        .concat(unmet.filter(isClosed).map(name));
+      if (todo.length > 2) return todo.slice(0, 2).join(', ') + ' and ' + (todo.length - 2) + ' more';
+      return todo.join(' and ');
+    }
+
     // As the year runs out, nudge harder: a gentle heads-up from October, an
     // urgent one inside the last month.
     var warning = '';
-    // Only when something still needs logging: a short plan with every practice
-    // logged is flagged in the sub-line above, not as a countdown.
-    if (hasPlan ? missing.length : n < 3) {
+    // Only when something still needs doing: a short plan with every practice
+    // done is flagged in the sub-line above, not as a countdown.
+    if (hasPlan ? missing.length : (n < 3 || unmet.length)) {
       // Whole days from today's midnight, so Dec 31 is 0 rather than -1
       var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
       var daysLeft = Math.round((new Date(now.getFullYear(), 11, 31) - today) / 86400000);
       if (daysLeft <= 92) {
         var names = missing.map(label);
         var lastName = names.pop();
-        var gap = hasPlan
+        var gap = unmet.length
+          ? (!hasPlan && n < 3 ? plural(3 - n, 'more practice', 'more practices') + ' to reach three; ' : '') +
+            'still unmet: ' + unmetNames() + '.'
+          : hasPlan
           ? (names.length ? names.join(', ') + ' and ' + lastName + ' are' : lastName + ' is') +
             ' in your plan with nothing logged.'
           : plural(3 - n, 'more practice needs', 'more practices need') + ' an entry to reach three.';
@@ -552,14 +601,89 @@
       }
     }
 
+    var targetsHtml = '';
+    if (hasTargets) {
+      targetsHtml = '<ul class="practice-targets">' + rows.map(practiceTargetRow).join('') + '</ul>' +
+        '<div class="practice-note"><a href="/plan#targets">Edit targets</a></div>';
+    } else if (!targets) {
+      targetsHtml = '<div class="practice-note">Your yearly targets couldn\'t be loaded, so this shows only what is logged.</div>';
+    } else if (hasPlan && !targets.length) {
+      targetsHtml = '<div class="practice-note"><a href="/plan#targets">Set yearly targets</a> for your plan\'s practices to track more than whether something was logged.</div>';
+    }
+
     var card = document.getElementById('practiceCard');
     card.style.display = 'flex';
     card.innerHTML = ring +
       '<div class="practice-info">' +
         '<div class="practice-headline">' + headline + '</div>' +
         '<div class="practice-sub">' + sub + '</div>' +
-        '<div class="practice-chiprow">' + chips + '</div>' +
+        '<div class="practice-chiprow">' + chips + '</div>' + targetsHtml +
       '</div>' + warning;
+  }
+
+  // The year's targets for the given practices, with their progress:
+  // [{ target, progress, summary }], those that can still be acted on first
+  // (window open, then no window or not open yet, then closed), met ones last.
+  function practiceTargetRows(practices, targets, entries, year, now) {
+    var rows = [];
+    practices.forEach(function(p) {
+      (targets || []).forEach(function(t) {
+        if (!t || t.practice !== p || !Targets.appliesTo(t, year)) return;
+        var prog = Targets.progress(t, entries, year, now);
+        var state = prog.window ? prog.window.state : '';
+        rows.push({
+          target: t, progress: prog, summary: Targets.summary(t, prog),
+          rank: prog.met ? 3 : state === 'open' ? 0 : state === 'closed' ? 2 : 1
+        });
+      });
+    });
+    return rows.sort(function(a, b) { return a.rank - b.rank; });
+  }
+
+  // The log entry type that counts toward a target: its own, or the practice's
+  // when it counts any. An imported target's type is untrusted, so only one the
+  // practice offers is used.
+  function targetLogType(t) {
+    var known = Targets.entryTypeOptions(t.practice).some(function(o) { return o.value === t.entryType; });
+    return (known && t.entryType) || t.practice;
+  }
+
+  function targetWindowText(w) {
+    if (!w) return '';
+    if (w.state === 'upcoming') return 'window opens ' + fmtDateShort(w.start);
+    if (w.state === 'closed') return 'window closed ' + fmtDateShort(w.end);
+    return 'window open — closes ' + fmtDateShort(w.end) +
+      ' (' + (w.daysToClose ? plural(w.daysToClose, 'day', 'days') : 'today') + ')';
+  }
+
+  function practiceTargetRow(r) {
+    var t = r.target, p = r.progress;
+    var type = targetLogType(t);
+    var amount = Number(p.amount) || 0;
+    var done = Math.min(p.done, amount);
+    var win = targetWindowText(p.window);
+    return '<li class="practice-target' + (p.met ? ' met' : '') + '">' +
+      '<div class="pt-line">' +
+        '<span class="pt-name">' + Practices.PRACTICE_SHORT[t.practice] + ' — ' +
+          '<a href="/activity#log-' + escAttr(encodeURIComponent(type)) + '" title="' +
+          escAttr('Start an entry: ' + type) + '">' + escHtml(t.label) + '</a></span>' +
+        '<span class="pt-sum">' + (p.met ? '✓ met · ' : '') + escHtml(r.summary) + '</span>' +
+      '</div>' +
+      '<div class="pt-bar" role="progressbar" aria-valuemin="0" aria-valuemax="' + amount + '"' +
+        ' aria-valuenow="' + done + '" aria-valuetext="' + escAttr(r.summary) + '" aria-label="' + escAttr(t.label) + '">' +
+        '<div class="pt-fill" style="width:' + (amount > 0 ? Math.round(done / amount * 100) : 0) + '%"></div></div>' +
+      (win && !p.met ? '<div class="pt-window">' + win + '</div>' : '') + // a met target's window no longer matters
+    '</li>';
+  }
+
+  // The owner's targets, or null when they can't be read — which is not the
+  // same as having none.
+  async function readTargets() {
+    try {
+      var res = await fetch('/api/targets');
+      var list = res.ok ? await res.json() : null;
+      return window.Targets && Array.isArray(list) ? list : null;
+    } catch (e) { return null; }
   }
 
   // Celebratory facts about this year's work on the ranch
@@ -628,13 +752,14 @@
     // A failed plan read leaves the ring on its no-plan fallback
     var planRead = fetch('/api/data').then(function(res) { return res.json(); })
       .catch(function() { return null; });
+    var targetsRead = readTargets();
     try { entries = await (await fetch('/api/log')).json(); }
     catch (e) { return; }
     var planData = await planRead;
     document.getElementById('tileLogSub').textContent =
       entries.length ? entries.length + ' entr' + (entries.length === 1 ? 'y' : 'ies') : 'Start logging';
     var plan = planData && planData.plan;
-    renderPracticeRing(entries, Practices.planPracticeNames(plan && plan.qualifyingActivities));
+    renderPracticeRing(entries, Practices.planPracticeNames(plan && plan.qualifyingActivities), await targetsRead);
     updateCensusTile(entries);
     var factsHtml = yearFactChips(entries);
     var scored = entries.filter(function(e) {
@@ -724,6 +849,8 @@
   var calWindowMonths = 2;       // how far ahead the calendar shows; +2 per click
   var customEvents = [];         // user-created calendar events (data.customEvents)
   var calReminders = [];         // asset/general reminders shown above the events
+  var calTargets = [];           // the owner's yearly targets; [] when they or the log can't be read
+  var calLog = [];               // log entries, for progress toward the targets
   var calAssets = [];            // for resolving a reminder's asset name
   var loadedCalendar = null;     // imported calendar, or null
   var calendarIsDefault = true;
@@ -911,7 +1038,9 @@
     var right = '';
     if (mode === 'normal') {
       if (st.active) {
-        right = '<span class="cal-due">open now</span>';
+        right = item.closesLabel
+          ? '<span class="cal-due urgent">' + escHtml(item.closesLabel) + '</span>'
+          : '<span class="cal-due">open now</span>';
       } else if (!st.past && !st.dateless && st.days <= 75) {
         right = '<span class="cal-due' + (st.days <= 14 ? ' urgent' : '') + '">' +
           (st.days === 0 ? 'today!' : 'in ' + st.days + ' day' + (st.days === 1 ? '' : 's')) + '</span>';
@@ -1099,6 +1228,40 @@
     renderSeasonCalendar();
   }
 
+  // ── Plan targets with a window ──
+  // This year's unmet ones, as events spanning their window. The key holds the
+  // year, so dismissing one doesn't hide it next year.
+  function calTargetItems() {
+    var out = [];
+    calTargets.forEach(function(t) {
+      // One at a time, to keep hold of the target each item came from
+      Targets.calendarItems([t], calLog, calTodayMid()).forEach(function(i) {
+        var practice = Practices.PRACTICE_SHORT[i.practice];
+        if (!practice) return; // imported data naming no known practice
+        var ev = {
+          name: practice + ' — ' + i.label + ' (' + i.summary + ')',
+          start_date: i.start, end_date: i.end, type: 'target', emoji: '🎯',
+          details: 'Counts ' + targetCounts(t) + ' dated ' + fmtDateShort(i.start) + ' to ' +
+            fmtDateShort(i.end) + ', when the window closes.'
+        };
+        out.push({
+          group: 'My Targets', ev: ev, st: calItemState(ev), key: i.key,
+          closesLabel: !i.closingSoon ? '' :
+            i.daysToClose ? 'closes in ' + plural(i.daysToClose, 'day', 'days') : 'closes today'
+        });
+      });
+    });
+    return out;
+  }
+
+  // What counts toward a target, in words
+  function targetCounts(t) {
+    if (!t.entryType) return 'any entry for ' + t.practice;
+    if (t.entryType === 'Harvest') return 'harvest records';
+    if (t.entryType === 'Purchase') return 'purchases for ' + t.practice;
+    return t.practice + ' entries' + (t.entryType === 'Census' && t.surveyType ? ' of survey type ' + t.surveyType : '');
+  }
+
   function toggleDismissed() { showDismissed = !showDismissed; renderSeasonCalendar(); }
   function toggleSnoozed() { showSnoozed = !showSnoozed; renderSeasonCalendar(); }
 
@@ -1121,6 +1284,7 @@
       };
       items.push({ group: 'My Events', ev: ev, st: calItemState(ev), key: 'custom|' + ce.id, customId: ce.id });
     });
+    items = items.concat(calTargetItems());
     var visible = items.filter(calEventVisible);
     var hiddenCount = items.length - visible.length;
 
@@ -1243,6 +1407,22 @@
     try {
       customEvents = await (await fetch('/api/custom-events')).json();
     } catch (e) { customEvents = []; }
+    // Without the log every target would read as not started, so show none
+    try {
+      calTargets = (await readTargets()) || [];
+      // Only the practices the ring tracks: those in the plan, or all seven
+      // when it names none. A target for a practice since dropped from the
+      // plan stays on the Plan page but is not chased here.
+      var planRes = await fetch('/api/data');
+      var planNames = planRes.ok
+        ? Practices.planPracticeNames(((await planRes.json()).plan || {}).qualifyingActivities) : [];
+      if (planNames.length) {
+        calTargets = calTargets.filter(function(t) { return t && planNames.indexOf(t.practice) >= 0; });
+      }
+      var logRes = await fetch('/api/log');
+      calLog = logRes.ok ? await logRes.json() : null;
+    } catch (e) { calLog = null; }
+    if (!Array.isArray(calLog)) { calTargets = []; calLog = []; }
     try {
       var settings = await (await fetch('/api/settings')).json();
       calFilters = settings.calendarFilters || {};
