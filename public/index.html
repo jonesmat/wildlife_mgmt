@@ -185,6 +185,7 @@
   .practice-info { flex: 1; min-width: 240px; }
   .practice-headline { font-size: 1.05rem; font-weight: 700; color: #1a4a1a; margin-bottom: 4px; }
   .practice-sub { font-size: 0.85rem; color: #777; margin-bottom: 10px; }
+  .practice-sub a { color: #1a4a1a; font-weight: 600; }
   .practice-chiprow { display: flex; gap: 6px; flex-wrap: wrap; }
   .practice-chip {
     font-size: 0.74rem; font-weight: 600; padding: 4px 10px; border-radius: 12px;
@@ -193,6 +194,11 @@
   .practice-chip.done { background: #e8f0e8; color: #1a4a1a; border-color: #b8d0b8; }
   .practice-chip.todo { cursor: pointer; transition: background 0.12s, color 0.12s; }
   .practice-chip.todo:hover { background: #e8f0e8; color: #1a4a1a; border-color: #b8d0b8; }
+  .practice-chip.planned {
+    background: #fdf5e8; color: #8b5a1a; border-color: #ecd9b0;
+    cursor: pointer; transition: background 0.12s, color 0.12s;
+  }
+  .practice-chip.planned:hover { background: #e8f0e8; color: #1a4a1a; border-color: #b8d0b8; }
   .practice-chip .chip-count { opacity: 0.65; font-weight: 400; }
   .practice-warning {
     flex-basis: 100%; font-size: 0.82rem; color: #8b5a1a; background: #fdf5e8;
@@ -244,7 +250,7 @@
 
 <button class="fab" onclick="spaGo('/activity#new')" aria-label="Add activity" title="Add activity">+</button>
 <div class="container">
-  <!-- Qualifying practices progress (1-D-1 requires 3 of 7) -->
+  <!-- Practices documented this year, against the plan's (or 3 of 7 if it names none) -->
   <div class="card practice-card" id="practiceCard" style="display:none"></div>
 
   <!-- Primary actions: the 1-D-1 paperwork workflow -->
@@ -455,66 +461,138 @@
     'Supplemental Shelter': 'Shelter'
   };
 
-  function renderPracticeRing(entries) {
-    var year = String(new Date().getFullYear());
+  // Keys of data.plan.qualifyingActivities → practice names
+  var PLAN_PRACTICE_KEYS = {
+    habitatControl: 'Habitat Control', erosionControl: 'Erosion Control',
+    predatorControl: 'Predator Control', censusCountsPopulation: 'Census',
+    supplementalWater: 'Supplemental Water', supplementalFood: 'Supplemental Food',
+    supplementalShelter: 'Supplemental Shelter'
+  };
+
+  // Practices the management plan commits to; [] when none are chosen or the
+  // data is missing or malformed
+  function planPracticeNames(data) {
+    var qa = (data && data.plan && data.plan.qualifyingActivities) || {};
+    return Object.keys(PLAN_PRACTICE_KEYS)
+      .filter(function(k) { return qa[k]; })
+      .map(function(k) { return PLAN_PRACTICE_KEYS[k]; });
+  }
+
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+
+  // Reports what is documented, never that the owner qualifies: the app can't
+  // judge whether a practice met the level the plan and TPWD guidelines call for.
+  function renderPracticeRing(entries, planPractices, now) {
+    now = now || new Date();
+    var year = String(now.getFullYear());
     var stats = {};
-    PRACTICES.forEach(function(p) { stats[p] = { count: 0, last: '' }; });
-    function hit(p, dt) {
-      if (!stats[p]) return;
-      stats[p].count++;
-      if (dt > stats[p].last) stats[p].last = dt;
+    PRACTICES.forEach(function(p) {
+      stats[p] = { count: 0, photos: 0, last: '', harvests: 0, purchases: 0 };
+    });
+    function hit(p, e) {
+      if (PRACTICES.indexOf(p) < 0) return;
+      var s = stats[p];
+      s.count++;
+      if (e.photos && e.photos.length) s.photos++;
+      if (e.type === 'Harvest') s.harvests++;
+      if (e.type === 'Purchase') s.purchases++;
+      if (e.datetime > s.last) s.last = e.datetime;
     }
     entries.forEach(function(e) {
-      if (!e.datetime || !e.datetime.startsWith(year)) return;
-      hit(e.type, e.datetime);
-      if (e.type === 'Activity') hit(e['ac-category'], e.datetime); // legacy
-      if (e.type === 'Purchase') hit(e['pu-practice'], e.datetime);
-      if (e.type === 'Harvest') hit('Census', e.datetime); // harvest records are census data
+      if (!e || typeof e.datetime !== 'string' || !e.datetime.startsWith(year)) return;
+      hit(e.type, e);
+      if (e.type === 'Activity') hit(e['ac-category'], e); // legacy
+      if (e.type === 'Purchase') hit(e['pu-practice'], e);
+      if (e.type === 'Harvest') hit('Census', e); // harvest records are census data
     });
-    var n = PRACTICES.filter(function(p) { return stats[p].count > 0; }).length;
-    var qualified = n >= 3;
 
-    // Compact SVG ring: 7 segments worth of progress
+    function inPlan(p) { return planPractices.indexOf(p) >= 0; }
+    function isDone(p) { return stats[p].count > 0; }
+    function label(p) { return PRACTICE_LABELS[p]; }
+    var planned = PRACTICES.filter(inPlan);
+    var unplanned = PRACTICES.filter(function(p) { return !inPlan(p); });
+    var hasPlan = planned.length > 0;
+    var tracked = hasPlan ? planned : PRACTICES;
+    var missing = tracked.filter(function(p) { return !isDone(p); });
+    var n = tracked.length - missing.length;
+    var total = tracked.length;
+    // Green only when nothing tracked is missing AND at least three practices are
+    // covered — a plan naming one or two can't carry the valuation on its own.
+    var complete = hasPlan ? (!missing.length && total >= 3) : n >= 3;
+
+    // Compact SVG ring: share of the tracked practices with an entry
     var r = 27, c = 2 * Math.PI * r;
-    var frac = n / 7;
+    var frac = n / total;
     var ring =
       '<svg class="practice-ring" width="72" height="72" viewBox="0 0 72 72">' +
         '<circle cx="36" cy="36" r="' + r + '" fill="none" stroke="#e8ece5" stroke-width="7"/>' +
-        '<circle cx="36" cy="36" r="' + r + '" fill="none" stroke="' + (qualified ? '#1a4a1a' : '#c9a227') + '" stroke-width="7" stroke-linecap="round"' +
+        '<circle cx="36" cy="36" r="' + r + '" fill="none" stroke="' + (complete ? '#1a4a1a' : '#c9a227') + '" stroke-width="7" stroke-linecap="round"' +
           ' stroke-dasharray="' + (c * frac) + ' ' + c + '" transform="rotate(-90 36 36)"/>' +
-        '<text x="36" y="41" text-anchor="middle" font-size="16" font-weight="700" fill="#1a4a1a">' + n + '/7</text>' +
+        '<text x="36" y="41" text-anchor="middle" font-size="16" font-weight="700" fill="#1a4a1a">' + n + '/' + total + '</text>' +
       '</svg>';
 
-    var headline = qualified
-      ? 'Qualified for ' + year + '! 🎉'
-      : (3 - n) + ' more practice' + (3 - n === 1 ? '' : 's') + ' to qualify for ' + year;
-    var sub = qualified
-      ? n + ' of 7 qualifying practices documented this year.'
-      : n + ' of 7 documented — the annual report needs three by Dec 31.';
+    var headline = hasPlan
+      ? n + ' of ' + plural(total, 'plan practice', 'plan practices') + ' documented in ' + year
+      : n + ' of 7 practices documented in ' + year + (n >= 3 ? '' : ' — at least 3 are needed');
+    var sub = 'Counts log entries — it can\'t tell whether each practice met the level your plan and regional guidelines call for.';
+    var extras = hasPlan ? unplanned.filter(isDone) : [];
+    if (extras.length) sub += ' Also logged: ' + extras.map(label).join(', ') + '.';
+    if (!hasPlan) {
+      sub += ' <a href="/plan">Choose your practices in the Management Plan</a> to track them here.';
+    } else if (total < 3) {
+      sub += ' Your plan names ' + plural(total, 'practice', 'practices') +
+        ' — the valuation needs at least 3. <a href="/plan">Update your plan</a>';
+    }
 
-    var chips = PRACTICES.map(function(p) {
+    // What the Census entries are, since harvest records count toward it too
+    function censusEvidence(s) {
+      var counts = s.count - s.harvests - s.purchases;
+      if (counts === s.count) return '';
+      if (s.harvests === s.count) return ' (harvest records only — no counts logged)';
+      var parts = [];
+      if (counts) parts.push(plural(counts, 'count', 'counts'));
+      if (s.harvests) parts.push(plural(s.harvests, 'harvest record', 'harvest records'));
+      if (s.purchases) parts.push(plural(s.purchases, 'purchase', 'purchases'));
+      return ' (' + parts.join(', ') + ')';
+    }
+
+    var chips = planned.concat(unplanned).map(function(p) {
       var s = stats[p];
-      if (s.count > 0) {
+      if (isDone(p)) {
         // Only the day part of the datetime, so no time zone can shift it
-        return '<span class="practice-chip done" title="' + s.count + ' entr' + (s.count === 1 ? 'y' : 'ies') +
-          ' this year · last ' + escAttr(fmtDateShort(s.last.slice(0, 10))) + '">✓ ' + PRACTICE_LABELS[p] +
+        var last = fmtDateShort(s.last.slice(0, 10));
+        var title = (!hasPlan ? '' : inPlan(p) ? 'In your plan · ' : 'Not in your plan · ') +
+          plural(s.count, 'entry', 'entries') + ' this year' +
+          (p === 'Census' ? censusEvidence(s) : '') +
+          ', ' + (s.photos || 'none') + ' with photos' + (last ? ' · last ' + last : '');
+        return '<span class="practice-chip done" title="' + escAttr(title) + '">✓ ' + label(p) +
           ' <span class="chip-count">· ' + s.count + '</span></span>';
       }
-      return '<span class="practice-chip todo" title="Nothing logged in ' + year + ' — click to start an entry"' +
-        ' onclick="spaGo(\'/activity#log-' + encodeURIComponent(p) + '\')">+ ' + PRACTICE_LABELS[p] + '</span>';
+      return '<span class="practice-chip ' + (inPlan(p) ? 'planned' : 'todo') + '" title="' +
+        (inPlan(p) ? 'In your plan — nothing logged in ' + year + '. Click to start an entry'
+                   : 'Nothing logged in ' + year + ' — click to start an entry') + '"' +
+        ' onclick="spaGo(\'/activity#log-' + encodeURIComponent(p) + '\')">+ ' + label(p) + '</span>';
     }).join('');
 
     // As the year runs out, nudge harder: a gentle heads-up from October, an
     // urgent one inside the last month.
     var warning = '';
-    if (!qualified) {
-      var now = new Date();
-      var daysLeft = Math.round((new Date(now.getFullYear(), 11, 31) - now) / 86400000);
+    // Only when something still needs logging: a short plan with every practice
+    // logged is flagged in the sub-line above, not as a countdown.
+    if (hasPlan ? missing.length : n < 3) {
+      // Whole days from today's midnight, so Dec 31 is 0 rather than -1
+      var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      var daysLeft = Math.round((new Date(now.getFullYear(), 11, 31) - today) / 86400000);
       if (daysLeft <= 92) {
-        var need = (3 - n) + ' more practice' + (3 - n === 1 ? '' : 's');
-        warning = '<div class="practice-warning' + (daysLeft <= 31 ? ' urgent' : '') + '">⏳ Only <strong>' +
-          daysLeft + ' days</strong> left in ' + year + ' to document ' + need +
-          ' — click a practice above to log one.</div>';
+        var names = missing.map(label);
+        var lastName = names.pop();
+        var gap = hasPlan
+          ? (names.length ? names.join(', ') + ' and ' + lastName + ' are' : lastName + ' is') +
+            ' in your plan with nothing logged.'
+          : plural(3 - n, 'more practice needs', 'more practices need') + ' an entry to reach three.';
+        warning = '<div class="practice-warning' + (daysLeft <= 31 ? ' urgent' : '') + '">⏳ ' +
+          (daysLeft ? '<strong>' + plural(daysLeft, 'day', 'days') + '</strong> left in ' : 'Last day of ') +
+          year + ' — ' + gap + '</div>';
       }
     }
 
@@ -534,7 +612,8 @@
     var acres = 0, predators = 0, census = 0, sightings = 0, activities = 0, invested = 0, photos = 0, rain = 0;
     var speciesSeen = {};
     entries.forEach(function(e) {
-      if (!e.datetime || !e.datetime.startsWith(year)) return;
+      // An imported entry can be missing its date, or carry one that isn't text
+      if (!e || typeof e.datetime !== 'string' || !e.datetime.startsWith(year)) return;
       photos += (e.photos || []).length;
       var sp = e['si-species'] || e['hv-species'] || e['ce-species'];
       if (sp && sp !== 'Other') speciesSeen[String(sp).trim().toLowerCase()] = 1;
@@ -590,11 +669,15 @@
   async function loadTrophies() {
     var board = document.getElementById('trophyBoard');
     var entries;
+    // A failed plan read leaves the ring on its no-plan fallback
+    var planRead = fetch('/api/data').then(function(res) { return res.json(); })
+      .catch(function() { return null; });
     try { entries = await (await fetch('/api/log')).json(); }
     catch (e) { return; }
+    var planData = await planRead;
     document.getElementById('tileLogSub').textContent =
       entries.length ? entries.length + ' entr' + (entries.length === 1 ? 'y' : 'ies') : 'Start logging';
-    renderPracticeRing(entries);
+    renderPracticeRing(entries, planPracticeNames(planData));
     updateCensusTile(entries);
     var factsHtml = yearFactChips(entries);
     var scored = entries.filter(function(e) {
