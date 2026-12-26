@@ -9,9 +9,20 @@
 <script src="/store.js"></script>
 <script src="/ui.js"></script>
 <script src="/practices.js"></script>
+<script src="/report-check.js"></script>
 <link rel="stylesheet" href="/form-shared.css">
 <script src="/google-sync.js"></script>
 <script src="/spa.js"></script>
+<style>
+.check-count { background: #8b1a1a; color: white; border-radius: 10px; padding: 1px 7px; margin-left: 4px; font-size: 0.72rem; font-weight: 700; }
+.check-count:empty { display: none; }
+.check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 0; border-bottom: 1px solid #e2e2e2; font-size: 0.88rem; line-height: 1.5; }
+.check-level { width: 64px; text-align: center; border: 1px solid #777; border-radius: 4px; padding: 1px 0; font-size: 0.72rem; font-weight: 700; color: #555; }
+.check-level.problem { background: #8b1a1a; border-color: #8b1a1a; color: white; }
+.check-text { flex: 1 1 200px; }
+.check-row .btn { font-size: 0.8rem; padding: 4px 10px; text-decoration: none; }
+.check-line { font-size: 0.9rem; color: #555; margin: 10px 0; }
+</style>
 <link rel="stylesheet" href="/mobile.css">
 </head>
 <body>
@@ -29,7 +40,8 @@
 <div class="layout">
   <nav class="sidebar" id="sidebar">
     <div class="sidebar-section">Report</div>
-    <div class="sidebar-item active" data-target="owner" onclick="navTo('owner')">I. Owner Information</div>
+    <div class="sidebar-item active" data-target="check" onclick="navTo('check')">Check this report <span class="check-count" id="checkCount"></span></div>
+    <div class="sidebar-item" data-target="owner" onclick="navTo('owner')">I. Owner Information</div>
     <div class="sidebar-item" data-target="qualifying" onclick="navTo('qualifying')">II. Qualifying Activities</div>
     <div class="sidebar-item" data-target="association" onclick="navTo('association')">III. Association</div>
     <div class="sidebar-section">Activities (Part IV)</div>
@@ -47,6 +59,13 @@
   </nav>
 
   <main class="main">
+    <!-- What is missing from this report (rules in report-check.js) -->
+    <div class="section" id="check">
+      <div class="section-title">Check this report</div>
+      <div class="hint-block" id="checkScope"></div>
+      <div id="checkBody"><div class="check-line">Loading...</div></div>
+    </div>
+
     <!-- I. Owner Info (read from plan, display only) -->
     <div class="section" id="owner">
       <div class="section-title">Part I. Owner Information</div>
@@ -127,17 +146,40 @@
   </div>
 </div>
 
+<!-- Shown before printing when the check found problems -->
+<div id="checkDialog" role="dialog" aria-modal="true" aria-labelledby="checkDialogTitle" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:200;align-items:center;justify-content:center" onclick="if(event.target===this)closeCheckDialog()">
+  <div style="background:white;border-radius:10px;padding:24px 28px;width:560px;max-width:calc(100vw - 48px);max-height:80vh;overflow:auto;box-shadow:0 8px 32px rgba(0,0,0,0.25)">
+    <h3 id="checkDialogTitle" style="color:#1a4a1a;font-size:1.05rem;margin-bottom:12px"></h3>
+    <div id="checkDialogBody"></div>
+    <div class="hint-block" id="checkDialogScope" style="margin-top:14px"></div>
+    <div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:18px">
+      <button class="btn btn-secondary" onclick="closeCheckDialog();openPdf()">Generate PDF anyway</button>
+      <button class="btn btn-primary" id="checkDialogBack" onclick="closeCheckDialog()">Go back</button>
+    </div>
+  </div>
+</div>
+
 <script src="/activities-form.js"></script>
 <script>
 var year = location.pathname.split('/').pop();
 document.getElementById('pageTitle').textContent = `${year} Annual Report (PWD 888-W7000)`;
+document.getElementById('checkScope').textContent = ReportCheck.SCOPE_NOTE;
 // Save first so the PDF never misses the field that was just edited; the
-// window opens in the same click (no await) so popup blockers allow it.
-document.getElementById('pdfBtn').onclick = () => { saveData(); window.open(`/report-print/${year}`, '_blank'); };
+// window opens in the same click (no await) so popup blockers allow it. When
+// the check finds problems they are shown first, and the PDF opens from the
+// dialog's own button instead.
+document.getElementById('pdfBtn').onclick = () => {
+  saveData(); // reads the form before its first await, so the check sees it too
+  const problems = runCheck().filter(f => f.level === 'problem');
+  if (problems.length) showCheckDialog(problems);
+  else openPdf();
+};
 
 var reportData = {};
 var reportLoaded = false;
 var planOwner = {};
+var checkPlan = null; // the plan, for the report check
+var checkLog = null;  // the whole Activity Log, for the report check; null until it has loaded
 var propImages = [];
 var allRoutes = [];
 
@@ -160,9 +202,11 @@ async function init() {
   if (!res.ok) {
     // Never treat an error payload as the report — the next save would write it back.
     document.getElementById('savedIndicator').textContent = 'Could not load the report — reload the page';
+    showCheckLine('The report could not be loaded, so it was not checked.');
     return;
   }
   const allData = await res.json();
+  checkPlan = allData.plan;
   planOwner = allData.plan.owner;
 
   // Fill owner display
@@ -180,7 +224,7 @@ async function init() {
   populateForm(reportData);
   setupAutoSave();
   setupScrollSpy();
-  loadLogEntries();
+  loadLogEntries().catch(err => console.error(err)).then(runCheck);
 }
 
 function getNestedValue(obj, path) {
@@ -237,10 +281,111 @@ async function saveData() {
   // The page may have been left while the save was in flight.
   const ind = document.getElementById('savedIndicator');
   if (!ind) return ok;
+  runCheck();
   ind.textContent = ok ? 'Saved' : 'Save failed — try again';
   ind.style.color = ok ? '' : '#ffd2d2';
   if (ok) setTimeout(() => { if (ind.textContent === 'Saved') ind.textContent = ''; }, 2000);
   return ok;
+}
+
+// ── Check this report ──
+var CHECK_GROUPS = [
+  ['form', 'Will the form be rejected or look wrong?'],
+  ['evidence', 'Is the evidence there?']
+];
+
+function openPdf() {
+  window.open(`/report-print/${year}`, '_blank');
+}
+
+// Check the report as last read from the form (saveData does that), show the
+// result in the panel, and return the findings.
+function runCheck() {
+  const body = document.getElementById('checkBody');
+  // Also called when a save or a load finishes, by when the page may be gone.
+  if (!reportLoaded || !body) return [];
+  const findings = ReportCheck.check({ report: reportData, plan: checkPlan, log: checkLog, year: year });
+
+  const problems = findings.filter(f => f.level === 'problem').length;
+  const count = document.getElementById('checkCount');
+  count.textContent = problems || '';
+  count.title = problems ? problems + (problems === 1 ? ' problem' : ' problems') : '';
+
+  // Leave an unchanged list alone, so an autosave doesn't replace a button
+  // just as it is being used.
+  const state = JSON.stringify([!!checkLog, findings]);
+  if (body.getAttribute('data-state') === state) return findings;
+  body.setAttribute('data-state', state);
+  body.textContent = '';
+  CHECK_GROUPS.forEach(([group, question]) => {
+    const rows = findings.filter(f => f.group === group).map(checkRow);
+    if (group === 'evidence' && !checkLog) rows.push(checkLogMissingLine());
+    if (!rows.length) return;
+    const heading = document.createElement('div');
+    heading.className = 'section-subtitle';
+    heading.textContent = question;
+    body.append(heading, ...rows);
+  });
+  if (!body.firstChild) showCheckLine('Nothing found.');
+  return findings;
+}
+
+function checkLine(text) {
+  const el = document.createElement('div');
+  el.className = 'check-line';
+  el.textContent = text;
+  return el;
+}
+
+function checkLogMissingLine() {
+  return checkLine('The Activity Log has not loaded, so these checks could not run. If this stays here, reload the page.');
+}
+
+function showCheckLine(text) {
+  document.getElementById('checkBody').replaceChildren(checkLine(text));
+}
+
+// One finding: its level in words, its text, and the one thing to do about it.
+function checkRow(f) {
+  const row = document.createElement('div');
+  row.className = 'check-row';
+  const level = document.createElement('span');
+  level.className = 'check-level ' + f.level;
+  level.textContent = f.level === 'problem' ? 'Problem' : 'Note';
+  const text = document.createElement('span');
+  text.className = 'check-text';
+  text.textContent = f.text;
+  let action;
+  if (f.target.type === 'link') {
+    // A plain link: the router flushes a pending autosave before leaving.
+    action = document.createElement('a');
+    action.href = f.target.href;
+    action.textContent = f.target.label;
+  } else {
+    action = document.createElement('button');
+    action.type = 'button';
+    action.textContent = f.target.id === 'qualifying' ? 'Go to Part II' :
+      f.target.id === 'logEntries' ? 'Go to log entries' : 'Go to Part IV';
+    action.onclick = () => { closeCheckDialog(); navTo(f.target.id); };
+  }
+  action.className = 'btn btn-secondary';
+  row.append(level, text, action);
+  return row;
+}
+
+function showCheckDialog(problems) {
+  document.getElementById('checkDialogTitle').textContent =
+    'Before you print: ' + problems.length + (problems.length === 1 ? ' thing' : ' things') + ' to look at';
+  const rows = problems.map(checkRow);
+  if (!checkLog) rows.push(checkLogMissingLine());
+  document.getElementById('checkDialogBody').replaceChildren(...rows);
+  document.getElementById('checkDialogScope').textContent = ReportCheck.SCOPE_NOTE;
+  document.getElementById('checkDialog').style.display = 'flex';
+  document.getElementById('checkDialogBack').focus();
+}
+
+function closeCheckDialog() {
+  document.getElementById('checkDialog').style.display = 'none';
 }
 
 // ── Update report from Activity Log ──
@@ -262,8 +407,9 @@ function closeUpdateDialog() {
 
 async function updateFromLog() {
   var entries = await (await fetch('/api/log')).json();
+  if (Array.isArray(entries)) checkLog = entries; // may hold entries added in another tab
   entries = entries.filter(function(e) { return Practices.entryInYear(e, year); });
-  if (!entries.length) { showUpdateDialog('No Activity Log entries for ' + year + '.', null); return; }
+  if (!entries.length) { runCheck(); showUpdateDialog('No Activity Log entries for ' + year + '.', null); return; }
 
   var changes = [];
 
@@ -472,11 +618,18 @@ function setActiveNav(id) {
 }
 
 function setupScrollSpy() {
-  const sections = document.querySelectorAll('.section[id]');
+  const sections = Array.from(document.querySelectorAll('.section[id]'));
+  // Several sections can sit in the band at once, and one can leave it without
+  // another entering (the check panel grows once the log has loaded), so keep
+  // track of them all and highlight the first in page order.
+  const inBand = new Set();
   const observer = new IntersectionObserver((entries) => {
     entries.forEach(entry => {
-      if (entry.isIntersecting) setActiveNav(entry.target.id);
+      if (entry.isIntersecting) inBand.add(entry.target.id);
+      else inBand.delete(entry.target.id);
     });
+    const first = sections.find(s => inBand.has(s.id));
+    if (first) setActiveNav(first.id);
   }, { rootMargin: '-20% 0px -70% 0px' });
   sections.forEach(s => observer.observe(s));
 }
@@ -503,6 +656,7 @@ async function loadLogEntries() {
     allRoutes = await (await fetch('/api/routes')).json();
   } catch (err) { /* maps just won't render */ }
   var entries = await (await fetch('/api/log')).json();
+  if (Array.isArray(entries)) checkLog = entries;
   entries = entries.filter(function(e) { return e.datetime && e.datetime.startsWith(year); });
   entries.sort(function(a, b) { return a.datetime < b.datetime ? -1 : 1; });
   ALL_LOG_ENTRIES = entries;
