@@ -27,7 +27,7 @@
         text: 'The big tiles up top are the paperwork — log what you do, and the plan and reports build themselves. The ranch tools below cover bucks, aging, assets, the map, and trends.',
         chips: ['📓 Activity Log', '📋 Plan', '🗓️ Reports', '🦌 Buck Watch', '🦷 Aging', '🔧 Assets', '🗺️ Map', '📈 Trends'] },
       { icon: '🎯', title: 'The goal: stay qualified',
-        text: 'The 1-d-1 valuation needs at least 3 of 7 qualifying practices documented each year. The ring at the top of this page tracks your progress and nudges you as the year runs out.',
+        text: 'The 1-d-1 valuation needs at least 3 of 7 qualifying practices documented each year. The ring at the top of this page counts log entries for the practices in your plan (or 3 of 7 if none are chosen) — it can’t judge whether you met the required level.',
         chips: ['✓ Water · 2', '+ Census', '+ Shelter'] },
       { icon: '1️⃣', title: 'Getting started · set up the ranch',
         text: 'First, open Settings and tell the app about your place. It only takes a few minutes and makes everything afterward easier.',
