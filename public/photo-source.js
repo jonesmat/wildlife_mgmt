@@ -11,6 +11,10 @@
 //
 //   pickPhoto({ multiple: true }, function (files) { ... })
 //
+// A page with its own "take photo" button can skip the chooser on touch devices
+// with source: 'camera' or source: 'library'; pickPhoto.hasCamera() says
+// whether that distinction exists on this device.
+//
 // HEIC/HEIF picks are converted to JPEG before the callback runs (see below).
 //
 // Include with <script src="/photo-source.js"></script> before any script
@@ -236,6 +240,8 @@
   window.normalizePhotoFiles = normalizePhotoFiles;
 
   // opts.multiple — allow selecting several at once (library path only).
+  // opts.source — 'camera' or 'library': on touch devices, open that directly
+  // instead of asking. Must be called from a tap, like any file picker.
   // onFiles gets an array-like of Files (HEIC already converted to JPEG).
   window.pickPhoto = function(opts, onFiles) {
     opts = opts || {};
@@ -245,7 +251,10 @@
         if (files.length) onFiles(files);
       });
     };
-    if (prefersChooser()) showChooser(opts, deliver);
-    else openInput({ multiple: opts.multiple, desktop: true }, deliver);
+    if (!prefersChooser()) openInput({ multiple: opts.multiple, desktop: true }, deliver);
+    else if (opts.source === 'camera') openInput({ capture: true }, deliver);
+    else if (opts.source === 'library') openInput({ multiple: opts.multiple }, deliver);
+    else showChooser(opts, deliver);
   };
+  window.pickPhoto.hasCamera = prefersChooser;
 })();

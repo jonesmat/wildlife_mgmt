@@ -283,6 +283,19 @@
     return e;
   }
 
+  // Apply the realignment affine m (see realignLocations) to a position; null
+  // when it lands outside the new image.
+  function moveFraction(m, p) {
+    var EPS = 0.002; // forgive rounding right at the edge
+    var x = m[0] * p.x + m[1] * p.y + m[2];
+    var y = m[3] * p.x + m[4] * p.y + m[5];
+    if (x < -EPS || x > 1 + EPS || y < -EPS || y > 1 + EPS) return null;
+    return {
+      x: Math.round(Math.min(1, Math.max(0, x)) * 1000) / 1000,
+      y: Math.round(Math.min(1, Math.max(0, y)) * 1000) / 1000
+    };
+  }
+
   // Move every position placed on realign.fromId onto image toId, using the
   // affine transform the user built by pinning matching spots on both images
   // (m = [a, b, c, d, e, f]: x' = a*x + b*y + c, y' = d*x + e*y + f, all in
@@ -292,16 +305,7 @@
     var m = realign && realign.m;
     var fromId = realign && realign.fromId;
     if (!fromId || !Array.isArray(m) || m.length !== 6 || !m.every(isFinite)) return null;
-    var EPS = 0.002; // forgive rounding right at the edge
-    function xf(p) {
-      var x = m[0] * p.x + m[1] * p.y + m[2];
-      var y = m[3] * p.x + m[4] * p.y + m[5];
-      if (x < -EPS || x > 1 + EPS || y < -EPS || y > 1 + EPS) return null;
-      return {
-        x: Math.round(Math.min(1, Math.max(0, x)) * 1000) / 1000,
-        y: Math.round(Math.min(1, Math.max(0, y)) * 1000) / 1000
-      };
-    }
+    function xf(p) { return moveFraction(m, p); }
     var counts = { moved: 0, kept: 0 };
     function moveLoc(obj) {
       if (!obj || !obj.loc || obj.loc.img !== fromId) return;
@@ -322,6 +326,79 @@
       counts.moved++;
     });
     return counts;
+  }
+
+  // ── GPS: an image's reference points and an entry's reading ──
+  // The maths on them is in geo.js, which this file can't depend on because it
+  // loads first.
+
+  var MAX_GEO_POINTS = 8;
+
+  function isNum(v) { return typeof v === 'number' && isFinite(v); }
+  function isLatLon(lat, lon) {
+    return isNum(lat) && isNum(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+  }
+  function isAccuracy(v) { return isNum(v) && v >= 0; }
+  function isGeoPoint(p) {
+    return !!p && isNum(p.x) && isNum(p.y) && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1 && isLatLon(p.lat, p.lon);
+  }
+
+  // Why reference points can't be stored, or ''.
+  function geoError(body) {
+    if (!Array.isArray(body.points)) return 'Reference points must be a list.';
+    if (!body.points.length) return ''; // clears them
+    if (body.points.length > MAX_GEO_POINTS) return 'An image can have at most ' + MAX_GEO_POINTS + ' reference points.';
+    if (!isNum(body.aspect) || body.aspect <= 0) return 'Reference points need the image\'s aspect: its width divided by its height.';
+    for (var i = 0; i < body.points.length; i++) {
+      var p = body.points[i], which = 'Reference point ' + (i + 1);
+      if (!isGeoPoint(p)) return which + ' needs a spot on the image and valid coordinates.';
+      if (p.acc !== undefined && p.acc !== null && !isAccuracy(p.acc)) return which + ' has an invalid accuracy.';
+      if (p.source !== undefined && p.source !== 'gps' && p.source !== 'typed') return which + ' has an unknown source.';
+    }
+    return '';
+  }
+
+  // The stored form of points that passed geoError.
+  function geoPoints(points, now) {
+    var used = {};
+    return points.map(function(p) {
+      var id = p.id === undefined || p.id === null ? '' : String(p.id);
+      if (!id || used['#' + id]) {
+        id = newId(points.concat(Object.keys(used).map(function(k) { return { id: k.slice(1) }; })));
+      }
+      used['#' + id] = true;
+      return {
+        id: id, x: p.x, y: p.y, lat: p.lat, lon: p.lon,
+        acc: isAccuracy(p.acc) ? p.acc : null,
+        source: p.source || 'typed',
+        at: typeof p.at === 'string' && p.at ? p.at : now
+      };
+    });
+  }
+
+  // The reference points of a replaced image moved onto the new one, or null
+  // when fewer than two land on it. Same as carry() in geo.js; keep in step.
+  function carryGeo(geo, m, aspect) {
+    if (!geo || !isNum(aspect) || aspect <= 0) return null;
+    if (!Array.isArray(m) || m.length !== 6 || !m.every(isNum)) return null;
+    var points = [];
+    geo.points.filter(isGeoPoint).forEach(function(p) {
+      var to = moveFraction(m, p);
+      if (to) points.push(Object.assign({}, p, to));
+    });
+    return points.length < 2 ? null : { aspect: aspect, points: points };
+  }
+
+  // An entry's raw GPS reading: tidied, or removed when null or unusable.
+  function cleanEntryGps(entry) {
+    var g = entry.gps;
+    if (g === undefined) return;
+    if (!g || !isLatLon(g.lat, g.lon)) { delete entry.gps; return; }
+    entry.gps = {
+      lat: g.lat, lon: g.lon,
+      acc: isAccuracy(g.acc) ? g.acc : null,
+      at: typeof g.at === 'string' && g.at ? g.at : null
+    };
   }
 
   // Until the report editor's field paths were fixed, everything edited in
@@ -350,6 +427,9 @@
   function migrateData(d) {
     if (!d.log) d.log = [];
     if (!d.propertyImages) d.propertyImages = [];
+    d.propertyImages.forEach(function(img) {
+      if (img && img.geo !== undefined && !(img.geo && Array.isArray(img.geo.points))) delete img.geo;
+    });
     if (!d.routes) d.routes = [];
     if (!d.settings) d.settings = {};
     if (!d.settings.photoQuality) d.settings.photoQuality = 'balanced';
@@ -615,6 +695,7 @@
       if (method === 'GET') return json(data.log || []);
       if (method === 'POST') {
         body.id = newId(data.log);
+        cleanEntryGps(body);
         data.log.push(body);
         await saveData(data);
         return json(body);
@@ -627,6 +708,7 @@
         var idx = data.log.findIndex(function(e) { return e.id === lid; });
         if (idx === -1) return json({ error: 'Entry not found' }, 404);
         body.id = lid;
+        cleanEntryGps(body);
         data.log[idx] = body;
         await saveData(data);
         return json(body);
@@ -671,12 +753,27 @@
         if (body.thumbUrl) {
           await filePut('/property-images/thumb-' + ifn, stripDataUrl(body.thumbUrl), 'image/jpeg');
         }
-        data.propertyImages.push({ id: iid, filename: ifn, name: iname, uploadedAt: now });
+        var newImg = { id: iid, filename: ifn, name: iname, uploadedAt: now };
+        var fromImg = body.realign && data.propertyImages.find(function(i) { return i.id === body.realign.fromId; });
+        var carried = fromImg ? carryGeo(fromImg.geo, body.realign.m, body.aspect) : null;
+        if (carried) newImg.geo = carried;
+        data.propertyImages.push(newImg);
         data.currentPropertyImageId = iid;
         var moved = body.realign ? realignLocations(data, body.realign, iid) : null;
         await saveData(data);
-        return json({ ok: true, id: iid, filename: ifn, moved: moved });
+        return json({ ok: true, id: iid, filename: ifn, moved: moved, geoCarried: carried ? carried.points.length : 0 });
       }
+    }
+
+    if ((m = pathname.match(/^\/api\/property-images\/([^/]+)\/geo$/)) && method === 'PUT') {
+      var geoImg = data.propertyImages.find(function(i) { return i.id === m[1]; });
+      if (!geoImg) return json({ error: 'Image not found' }, 404);
+      var badGeo = geoError(body);
+      if (badGeo) return json({ error: badGeo }, 400);
+      if (body.points.length) geoImg.geo = { aspect: body.aspect, points: geoPoints(body.points, now) };
+      else delete geoImg.geo;
+      await saveData(data);
+      return json({ ok: true, geo: geoImg.geo || null });
     }
 
     if ((m = pathname.match(/^\/api\/property-images\/([^/]+)\/activate$/)) && method === 'POST') {

@@ -87,3 +87,18 @@ test('the realm rule check finds top-level declarations and only those', () => {
     '"use strict"; var a = "let x"; /* const y */ function f(p) { let q; const r = /class z/; class S {} }\n' +
     'for (let i = 0; i < 1; i++) { const k = i; } if (a) { let m; } var t = `${(() => { let u; })()} let v`;'), []);
 });
+
+// App pages are the ones the router moves between, i.e. those that load
+// spa.js. The print, yearbook and legal pages are plain documents nobody
+// installs from, so they don't need the tags.
+test('every app page can be installed to the home screen', () => {
+  const app = pages.map((p) => p.name).filter((name) => read(name).includes('<script src="/spa.js">'));
+  assert.ok(app.length >= 10);
+  const missing = app.filter((name) => {
+    const head = read(name).split(/<\/head>/i)[0];
+    return !head.includes('<link rel="manifest" href="/manifest.webmanifest">') ||
+      !head.includes('<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">') ||
+      !head.includes('<meta name="theme-color" content="#1a4a1a">');
+  });
+  assert.deepEqual(missing, []);
+});

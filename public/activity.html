@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Activity Log</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#1a4a1a">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wildlife Mgt">
 <script src="/theme.js"></script>
 <script src="/store.js"></script>
 <script src="/ui.js"></script>
@@ -192,6 +198,83 @@
 .loc-zoom-btn { font-size: 1.1rem; font-weight: 700; line-height: 1; padding: 6px 14px; min-width: 42px; }
 #locSaveBtn:disabled { opacity: 0.5; cursor: not-allowed; }
 
+/* ── Pins by GPS ── */
+.gps-pin-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.gps-pin-row button { min-height: 44px; }
+.gps-pin-row button:disabled { opacity: 0.5; cursor: not-allowed; }
+.gps-pin-text { font-size: 0.85rem; color: #555; line-height: 1.45; }
+.gps-pin-text a { color: #1a4a1a; }
+.gps-pin-text.warn { color: #a05a00; }
+.gps-pin-msg { margin-top: 6px; }
+.gps-pin-card { font-size: 0.8rem; color: #777; margin-top: 4px; }
+/* How accurate the pin is. Same as .geo-accuracy in settings.html:
+   padding-bottom is a share of the width, so this stays a true circle. */
+.gps-pin-accuracy { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.gps-pin-accuracy div {
+  position: absolute; height: 0; transform: translate(-50%, -50%); border-radius: 50%;
+  background: rgba(31,111,209,0.22); box-shadow: inset 0 0 0 2px rgba(31,111,209,0.8);
+}
+
+/* ── Quick entry (photo first) ── */
+.loc-modal.quick-modal {
+  display: flex; flex-direction: column; padding: 0; overflow: hidden;
+  width: 460px; max-height: 92dvh;
+}
+.quick-body { padding: 18px 16px 12px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.quick-body h3 { color: #1a4a1a; font-size: 1.05rem; margin-bottom: 4px; outline: none; }
+.quick-sub { font-size: 0.82rem; color: #777; line-height: 1.4; margin-bottom: 12px; }
+.quick-photo { display: flex; gap: 12px; align-items: center; }
+.quick-thumb {
+  width: 104px; height: 104px; flex-shrink: 0; border-radius: 8px; border: 1px solid #ddd;
+  background: #f5f5f5; color: #777; font-size: 0.78rem; text-align: center; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+}
+.quick-thumb.failed { background: #fde8e8; border-color: #f5a0a0; color: #a00; }
+.quick-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.quick-photo-btns { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.quick-modal .btn { min-height: 44px; padding: 10px 12px; }
+.quick-modal button:disabled { opacity: 0.5; cursor: not-allowed; }
+.quick-photo.empty .quick-thumb { display: none; }
+.quick-photo.empty #quickTakeBtn { min-height: 64px; font-size: 1.1rem; background: #1a4a1a; color: white; }
+.quick-status { font-size: 0.82rem; color: #555; min-height: 1.3em; margin: 8px 0 4px; }
+.quick-group-label {
+  font-size: 0.72rem; font-weight: 700; color: #777; text-transform: uppercase;
+  letter-spacing: 0.04em; margin: 8px 0 6px;
+}
+.quick-types { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.quick-type {
+  display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 10px;
+  border: 2px solid #cfe0c8; border-radius: 8px; background: #f6faf4; color: #1a4a1a;
+  font-size: 0.86rem; font-weight: 600; font-family: Arial, sans-serif; text-align: left;
+  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.quick-type[aria-pressed="true"] { background: #1a4a1a; border-color: #1a4a1a; color: white; }
+.quick-foot { padding: 12px 16px 16px; border-top: 1px solid #e5e5e5; }
+.quick-foot .form-error { margin: 0 0 10px; }
+.quick-pin { margin-bottom: 10px; }
+.quick-foot #quickSaveBtn { width: 100%; min-height: 48px; font-size: 1rem; }
+.quick-foot-row { display: flex; gap: 8px; margin-top: 8px; }
+.quick-foot-row .btn { flex: 1; }
+
+/* Prompt on the card of an entry saved from a photo alone */
+.quick-prompt {
+  margin-top: 8px; min-height: 36px; padding: 6px 14px; border-radius: 18px;
+  border: 1px dashed #8b5a1a; background: #fdf5e8; color: #8b5a1a;
+  font-size: 0.8rem; font-weight: 600; font-family: Arial, sans-serif; cursor: pointer;
+}
+@media (pointer: coarse) { .quick-prompt { min-height: 44px; border-radius: 22px; } }
+.entry-card.just-added { animation: justAdded 3.5s ease-out; }
+@keyframes justAdded { 0%, 60% { box-shadow: 0 0 0 3px #5a9a5a; } 100% { box-shadow: 0 0 0 3px transparent; } }
+
+/* Confirmation after a quick entry, stacked with the milestone toasts */
+.quick-done {
+  width: min(340px, 92vw); background: #1a4a1a; color: white; border-radius: 12px;
+  padding: 12px 14px; font-size: 0.92rem; font-weight: 600; text-align: center;
+  box-shadow: 0 4px 18px rgba(0,0,0,0.35); pointer-events: auto;
+}
+.quick-done-actions { display: flex; gap: 8px; margin-top: 10px; }
+.quick-done-actions .btn { flex: 1; min-height: 44px; padding: 8px 10px; }
+
 /* ── Moon phase display (derived from the entry date) ── */
 .moon-display {
   display: inline-flex; align-items: center; gap: 8px; font-size: 0.86rem; color: #555;
@@ -227,10 +310,13 @@
 <body>
 <!-- In <body> (not <head>) so the SPA router re-runs it on soft-navigation. -->
 <script src="/photo-source.js"></script>
+<script src="/geo.js"></script>
+<script src="/locate.js"></script>
 <header>
   <h1 id="pageTitle">Activity Log</h1>
   <div class="header-actions">
     <button class="btn btn-white" onclick="requestNewEntry()">+ New Entry</button>
+    <button class="btn btn-white" id="quickBtn" onclick="startQuickEntry()" title="Quick entry from a photo">&#128247; Quick Entry</button>
     <a href="/" class="btn btn-white">Home</a>
   </div>
 </header>
@@ -729,11 +815,18 @@
           </select>
           <a href="/settings#pois" id="poiManageLink" style="font-size:0.82rem;color:#1a4a1a">Manage points of interest</a>
         </div>
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <div class="gps-pin-row">
           <button type="button" class="btn btn-secondary" onclick="openLocPicker()">&#128205; Set Location</button>
-          <span id="locStatus" style="font-size:0.85rem;color:#777">No location set</span>
+          <button type="button" class="btn btn-secondary" id="formGpsBtn" style="display:none" onclick="gpsPinForForm()"></button>
+          <span id="locStatus" class="gps-pin-text" role="status">No location set</span>
           <button type="button" class="btn-danger" id="locClearBtn" style="display:none" onclick="clearLoc()">Remove</button>
         </div>
+        <div class="gps-pin-row gps-pin-msg">
+          <span id="formGpsText" class="gps-pin-text" role="status"></span>
+          <button type="button" class="btn btn-secondary" id="formGpsStop" style="display:none" onclick="gpsPinStop()">Stop</button>
+        </div>
+        <div id="formGpsNote" class="gps-pin-text" style="display:none"></div>
+        <div id="formGpsSetup" class="gps-pin-text" style="display:none">To pin entries where you're standing, add reference points in <a href="/settings#property">Settings &rarr; Property</a>.</div>
         <div id="locPreview" style="display:none;position:relative;max-width:320px;margin-top:8px;border:1px solid #ddd;border-radius:6px;overflow:hidden">
           <img id="locPreviewImg" style="width:100%;display:block" alt="Property location">
           <span id="locPreviewMark" class="loc-crosshair">&#10010;</span>
@@ -787,9 +880,18 @@
       <button type="button" class="btn btn-secondary loc-zoom-btn" id="locZoomInBtn" onclick="locZoomBy(1.5)" title="Zoom in" aria-label="Zoom in">+</button>
       <span id="locZoomPct" style="font-size:0.8rem;color:#777">100%</span>
     </div>
+    <div style="margin-bottom:8px">
+      <div id="locGpsNote" class="gps-pin-text" style="display:none"></div>
+      <div class="gps-pin-row">
+        <button type="button" class="btn btn-secondary" id="locGpsBtn" style="display:none" onclick="gpsPinForModal()"></button>
+        <button type="button" class="btn btn-secondary" id="locGpsStop" style="display:none" onclick="gpsPinStop()">Stop</button>
+      </div>
+      <div id="locGpsText" class="gps-pin-text" role="status"></div>
+    </div>
     <div class="loc-map-scroll" id="locMapScroll">
       <div class="loc-map-wrap" id="locMapWrap" onclick="locMapClick(event)">
         <img id="locMapImg" draggable="false" alt="Property map">
+        <div class="gps-pin-accuracy" id="locAccuracy" style="display:none"><div id="locAccuracyCircle"></div></div>
         <span id="locMark" class="loc-crosshair" style="display:none">&#10010;</span>
       </div>
     </div>
@@ -800,8 +902,45 @@
   </div>
 </div>
 
-<!-- Milestone toasts -->
-<div class="toast-wrap" id="toastWrap"></div>
+<!-- Quick entry: photo first, then the type -->
+<div class="loc-modal-overlay" id="quickModal">
+  <div class="loc-modal quick-modal" role="dialog" aria-modal="true" aria-labelledby="quickTitle">
+    <div class="quick-body">
+      <h3 id="quickTitle" tabindex="-1">Quick Entry</h3>
+      <p class="quick-sub">Saved with today's date and the current time. You can fill in the rest later.</p>
+      <div class="quick-photo" id="quickPhoto">
+        <div class="quick-thumb" id="quickThumb"></div>
+        <div class="quick-photo-btns">
+          <button type="button" class="btn btn-secondary" id="quickTakeBtn" onclick="quickPick('camera')"></button>
+          <button type="button" class="btn btn-secondary" id="quickLibraryBtn" onclick="quickPick('library')">Choose a photo instead</button>
+        </div>
+      </div>
+      <div class="quick-status" id="quickStatus" role="status"></div>
+      <div id="quickTypes"></div>
+    </div>
+    <div class="quick-foot">
+      <div class="form-error" id="quickError" role="alert" style="display:none"></div>
+      <div class="quick-pin" id="quickPinRow" style="display:none">
+        <div class="gps-pin-row">
+          <button type="button" class="btn btn-secondary" id="quickGpsBtn" onclick="gpsPinForQuick()">&#128205; Add my location</button>
+          <button type="button" class="btn btn-secondary" id="quickGpsStop" style="display:none" onclick="gpsPinStop()">Stop</button>
+          <button type="button" class="btn btn-secondary" id="quickGpsRemove" style="display:none" onclick="removeQuickPin()">Remove location</button>
+        </div>
+        <div id="quickGpsText" class="gps-pin-text" role="status"></div>
+      </div>
+      <button type="button" class="btn btn-primary" id="quickSaveBtn" onclick="saveQuickEntry()">Save</button>
+      <div class="quick-foot-row">
+        <button type="button" class="btn btn-secondary" id="quickCancelBtn" onclick="requestCloseQuick()">Cancel</button>
+        <button type="button" class="btn btn-secondary" id="quickDetailsBtn" onclick="quickToForm()">Add details now</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Milestone toasts, and the confirmation after a quick entry -->
+<div class="toast-wrap" id="toastWrap">
+  <div class="quick-done" id="quickDone" role="status" style="display:none"></div>
+</div>
 
 <!-- Lightbox -->
 <div class="lightbox" id="lightbox" onclick="closeLightbox()">
@@ -812,6 +951,7 @@
 <script>
 // ── State ──
 var allEntries = [];
+var photoSession = {};  // replaced whenever pendingPhotos is thrown away, so an upload still running can tell
 var pendingPhotos = []; // { dataUrl, filename, uploaded } — uploaded means already on server (filename is server filename)
 var filterYear = '';
 var filterType = '';
@@ -825,13 +965,25 @@ var logCampaigns = [];    // census campaigns: [{ id, year, name, species, surve
 var logBucks = [];        // watched bucks: [{ id, name, notes, status }]
 var logAssets = [];       // registry assets: [{ id, name, category, status }]
 var photoQuality = 'balanced'; // photo downscaling setting ('original'|'high'|'balanced'|'compact')
-var propImages = [];      // property images from settings: [{ id, filename, uploadedAt }]
+var propImages = [];      // property images from settings: [{ id, filename, uploadedAt, geo }]
 var currentPropId = null; // active property image id
 var pendingLoc = null;    // location for the entry being edited: { img, x, y } (x/y are 0-1 fractions)
+var pendingGps = null;    // the reading pendingLoc was pinned from, unless it was moved since: { lat, lon, acc, at }
 var pendingPoiId = null;  // point of interest the entry's location comes from, if any
 var logPois = [];         // points of interest from settings: [{ id, name, notes, loc }]
 var modalLoc = null;      // staged location while the picker modal is open
+var modalGps = null;      // and the reading it was pinned from
 var locModalImgId = null; // property image shown in the open picker
+
+// Photo taken on the home page (see startQuickCapture in index.html). Taken
+// off window as soon as this page loads, so it can only be used once; dropped
+// if the user ended up here some other way.
+function takeParkedPhotos() {
+  var files = window.quickCaptureFiles || null;
+  window.quickCaptureFiles = null;
+  return location.hash === '#quick' ? files : null;
+}
+var quickParked = takeParkedPhotos();
 
 // ── Init ──
 async function init() {
@@ -882,6 +1034,13 @@ async function init() {
   // Deep link from the home page's floating add button: /activity#new opens
   // a blank new entry
   if (location.hash === '#new') showNewForm();
+  // The home page's camera button: /activity#quick opens the quick entry with
+  // the photo just taken, or asking for one when there is none
+  if (location.hash === '#quick') {
+    var parked = quickParked;
+    quickParked = null;
+    openQuickSheet(parked);
+  }
   // Deep link from the practices dashboard: /activity#log-<Type> opens a new
   // entry with that event type preselected
   if (location.hash.indexOf('#log-') === 0) {
@@ -1223,6 +1382,7 @@ function renderCard(e) {
           (entryMoonIndex(e) !== null ? ' <span title="' + MOON_PHASES[entryMoonIndex(e)].name + '">' + MOON_PHASES[entryMoonIndex(e)].icon + '</span>' : '') +
         '</div>' +
         thumbHtml +
+        (e.quick === true ? '<button type="button" class="quick-prompt" onclick="event.stopPropagation();requestEditEntry(\'' + eid + '\')">✏️ Add details</button>' : '') +
       '</div>' +
       '<span class="entry-chevron">&#9654;</span>' +
     '</div>' +
@@ -1353,11 +1513,14 @@ function formIsOpen() {
   return !!f && f.style.display === 'block';
 }
 
-function hasUnsavedEntry() { return formDirty && formIsOpen(); }
+function hasUnsavedEntry() { return (formDirty && formIsOpen()) || quickHasPhoto(); }
 
 // Resolves true when there is nothing to lose, or the user chose to lose it.
 function confirmDiscardEntry() {
   if (!hasUnsavedEntry()) return Promise.resolve(true);
+  if (quickHasPhoto()) {
+    return appConfirm('This photo hasn\'t been saved to an entry yet.', 'Discard this photo?', 'Discard');
+  }
   var editing = !!document.getElementById('editingId').value;
   return appConfirm(
     editing ? 'The changes you made to this entry haven\'t been saved.' : 'This entry hasn\'t been saved yet.',
@@ -1371,6 +1534,7 @@ function discardSessionPhotos() {
     if (p.uploaded && p.isNew) deletePhotoFile(p.filename);
   });
   pendingPhotos = [];
+  photoSession = {}; // photos still being read or uploaded drop themselves
 }
 
 function showFormError(msg, focusId) {
@@ -1496,6 +1660,11 @@ function editEntry(id) {
     var el = document.getElementById(f);
     if (el) el.value = e[f] || '';
   });
+  // The note a quick entry was saved with says a detail is missing; don't
+  // carry it into an entry that is being filled in
+  if (e.quick === true && QUICK_NOTES[e.type] && e[QUICK_NOTES[e.type].field] === QUICK_NOTES[e.type].text) {
+    document.getElementById(QUICK_NOTES[e.type].field).value = '';
+  }
   // Shared name field for General
   if (e.type === 'General') {
     document.getElementById('f-name').value = e['f-name'] || e.name || '';
@@ -1528,6 +1697,7 @@ function editEntry(id) {
   renderFormPhotos();
   document.getElementById('f-cost').value = e.cost || '';
   pendingLoc = e.loc || null;
+  pendingGps = gpsPinOf(e);
   pendingPoiId = (e.poiId && poiById(e.poiId)) ? e.poiId : null;
   updateLocUI();
   updateMoonUI();
@@ -1547,6 +1717,7 @@ function editEntry(id) {
 function cancelForm() {
   // Remove photos uploaded this session — they never made it onto an entry
   discardSessionPhotos();
+  gpsPinStop();
   formDirty = false;
   showFormError('');
   document.getElementById('newEntrySection').style.display = 'none';
@@ -1556,6 +1727,7 @@ function cancelForm() {
 function resetForm() {
   // Whatever was in the form is being replaced: drop photos uploaded for it
   // that were never saved onto an entry, and start clean.
+  gpsPinStop();
   discardSessionPhotos();
   formDirty = false;
   showFormError('');
@@ -1592,7 +1764,9 @@ function resetForm() {
   document.getElementById('bcAbnNT').style.display = 'none';
   pendingPhotos = [];
   renderFormPhotos();
+  gpsPinShow('form', '', false);
   pendingLoc = null;
+  pendingGps = null;
   pendingPoiId = null;
   updateLocUI();
   updateMoonUI();
@@ -2110,6 +2284,7 @@ function captureFormState() {
     }),
     originalPhotos: originalPhotos,
     loc: pendingLoc,
+    gps: pendingGps,
     poiId: pendingPoiId
   };
   getTypeFields(type).forEach(function(f) {
@@ -2152,6 +2327,7 @@ function restoreFormState(state, newRouteId) {
   originalPhotos = state.originalPhotos || [];
   renderFormPhotos();
   pendingLoc = state.loc || null;
+  pendingGps = gpsPinOf(state);
   pendingPoiId = (state.poiId && poiById(state.poiId)) ? state.poiId : null;
   updateLocUI();
   updateMoonUI();
@@ -2164,6 +2340,7 @@ function restoreFormState(state, newRouteId) {
 // Deer Aging tool (jawbone for a harvest, on-the-hoof for a sighting), and
 // come back via its "Use this age" button with the age filled in.
 function ageIt(prefix) {
+  gpsPinStop();
   localStorage.setItem('censusFormState', JSON.stringify(captureFormState()));
   var q = 'from=' + prefix + '&method=' + (prefix === 'hv' ? 'jaw' : 'hoof');
   var sex = prefix === 'hv' ? document.getElementById('hv-sex').value : '';
@@ -2174,6 +2351,7 @@ function ageIt(prefix) {
 }
 
 function createRouteFromCensus() {
+  gpsPinStop();
   localStorage.setItem('censusFormState', JSON.stringify(captureFormState()));
   formDirty = false; // stashed above and restored on return — nothing to warn about
   location.href = '/settings?createRoute=1';
@@ -2248,20 +2426,34 @@ function openLocPicker() {
     appDialog('No property image yet.\nUpload one in Settings → Property first.');
     return;
   }
+  gpsPinStop();
+  gpsPinShow('form', '', false);
   locModalImgId = imgId;
   modalLoc = pendingLoc ? { img: pendingLoc.img, x: pendingLoc.x, y: pendingLoc.y } : null;
+  modalGps = pendingGps;
   document.getElementById('locMapImg').src = '/property-images/' + fn;
-  var mark = document.getElementById('locMark');
-  if (modalLoc) {
-    mark.style.left = (modalLoc.x * 100) + '%';
-    mark.style.top = (modalLoc.y * 100) + '%';
-    mark.style.display = '';
-  } else {
-    mark.style.display = 'none';
-  }
-  document.getElementById('locSaveBtn').disabled = !modalLoc;
+  locDrawMark();
+  gpsPinShow('loc', '', false);
+  gpsPinOffer('loc', locModalImgId);
   locZoomReset();
   document.getElementById('locModal').classList.add('open');
+}
+
+// Show modalLoc on the map, with its accuracy circle when it came from GPS.
+function locDrawMark() {
+  var mark = document.getElementById('locMark');
+  mark.style.display = modalLoc ? '' : 'none';
+  document.getElementById('locSaveBtn').disabled = !modalLoc;
+  var fit = modalLoc && modalGps && gpsPinFit(modalLoc.img);
+  var width = fit ? 200 * GeoFit.accuracyFraction(fit.model, modalGps.acc) : 0; // % of the image's width
+  document.getElementById('locAccuracy').style.display = width > 0 ? '' : 'none';
+  if (!modalLoc) return;
+  mark.style.left = (modalLoc.x * 100) + '%';
+  mark.style.top = (modalLoc.y * 100) + '%';
+  var circle = document.getElementById('locAccuracyCircle');
+  circle.style.left = mark.style.left;
+  circle.style.top = mark.style.top;
+  circle.style.width = circle.style.paddingBottom = width + '%';
 }
 
 // ── Map zoom (click/tap + and − buttons) ──
@@ -2317,16 +2509,16 @@ function locMapClick(ev) {
   var y = (ev.clientY - r.top) / r.height;
   if (x < 0 || x > 1 || y < 0 || y > 1) return;
   modalLoc = { img: locModalImgId, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
-  var mark = document.getElementById('locMark');
-  mark.style.left = (modalLoc.x * 100) + '%';
-  mark.style.top = (modalLoc.y * 100) + '%';
-  mark.style.display = '';
-  document.getElementById('locSaveBtn').disabled = false;
+  modalGps = null; // placed by hand
+  gpsPinStop();
+  gpsPinShow('loc', '', false);
+  locDrawMark();
 }
 
 function saveLoc() {
   pendingLoc = modalLoc;
-  pendingPoiId = null; // a hand-picked spot replaces any point of interest
+  pendingGps = modalGps;
+  pendingPoiId = null; // a spot set on the map replaces any point of interest
   formDirty = true;
   closeLocPicker();
   updateLocUI();
@@ -2354,10 +2546,13 @@ function populatePoiSelect() {
 }
 
 function poiSelected() {
+  gpsPinStop();
+  gpsPinShow('form', '', false);
   var p = poiById(document.getElementById('fPoi').value);
   if (p && p.loc) {
     pendingPoiId = p.id;
     pendingLoc = { img: p.loc.img, x: p.loc.x, y: p.loc.y };
+    pendingGps = null;
   } else {
     // Back to a custom spot: keep the current marker as a starting point
     pendingPoiId = null;
@@ -2366,11 +2561,15 @@ function poiSelected() {
 }
 
 function closeLocPicker() {
+  gpsPinStop();
   document.getElementById('locModal').classList.remove('open');
 }
 
 function clearLoc() {
+  gpsPinStop();
+  gpsPinShow('form', '', false);
   pendingLoc = null;
+  pendingGps = null;
   pendingPoiId = null;
   formDirty = true;
   updateLocUI();
@@ -2380,8 +2579,10 @@ function updateLocUI() {
   var fn = pendingLoc && propImgFile(pendingLoc.img);
   var poi = pendingPoiId && poiById(pendingPoiId);
   document.getElementById('fPoi').value = poi ? poi.id : '';
-  document.getElementById('locStatus').textContent = !fn ? 'No location set'
-    : poi ? 'At ' + poi.name + ' ✓' : 'Location set ✓';
+  gpsPinSay(document.getElementById('locStatus'), !fn ? 'No location set'
+    : poi ? 'At ' + poi.name + ' ✓'
+    : pendingGps ? gpsPinLabel(pendingGps) + ' ✓' : 'Location set ✓');
+  gpsPinOffer('form', pendingLoc && pendingLoc.img);
   document.getElementById('locClearBtn').style.display = fn ? '' : 'none';
   var preview = document.getElementById('locPreview');
   if (fn) {
@@ -2400,14 +2601,168 @@ function locDetailHtml(e) {
   var fn = propImgFile(e.loc.img);
   if (!fn) return '';
   var poi = e.poiId && poiById(e.poiId);
+  var gps = gpsPinOf(e);
   return '<div style="margin-top:10px">' +
     '<div style="font-size:0.72rem;font-weight:600;color:#777;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:4px">Location' +
       (poi ? ' <span style="text-transform:none;letter-spacing:0;color:#1a4a1a">— 📍 ' + escHtml(poi.name) + '</span>' : '') + '</div>' +
     '<div style="position:relative;max-width:320px;border:1px solid #ddd;border-radius:6px;overflow:hidden">' +
       '<img src="/property-images/thumb-' + fn + '" onerror="this.onerror=null;this.src=\'/property-images/' + fn + '\'" style="width:100%;display:block" alt="Location on property">' +
       '<span class="loc-crosshair" style="left:' + (e.loc.x * 100) + '%;top:' + (e.loc.y * 100) + '%">&#10010;</span>' +
-    '</div></div>';
+    '</div>' +
+    (gps ? '<div class="gps-pin-card"' + (window.GeoFit ? ' title="' + escAttr(GeoFit.formatCoords(gps.lat, gps.lon)) + '"' : '') + '>' +
+      escHtml(gpsPinLabel(gps)) + '</div>' : '') +
+    '</div>';
 }
+
+// ── Pins by GPS ("Use my location") ──
+// Offered on the form ('form'), in the location picker ('loc') and on the
+// quick entry sheet ('quick'); each has its own <where>GpsBtn, <where>GpsStop
+// and <where>GpsText. The position is read by locate.js and placed on the
+// property image by geo.js, from the reference points set up in Settings.
+var GPS_PIN_ROUGH_M = 30; // same as GEO_ROUGH_M in settings.html
+var gpsPinRun = null;     // the read in progress: { where, job }
+
+// A stored reading with only usable values in it (backups can hold anything), or null.
+function gpsPinReading(g) {
+  function num(v) { return typeof v === 'number' && isFinite(v); }
+  if (!g || !num(g.lat) || !num(g.lon) || Math.abs(g.lat) > 90 || Math.abs(g.lon) > 180) return null;
+  return { lat: g.lat, lon: g.lon, acc: num(g.acc) && g.acc >= 0 ? g.acc : null, at: typeof g.at === 'string' ? g.at : null };
+}
+
+// The reading an entry's (or a stashed form's) location was pinned from. None
+// when it is at a point of interest: that can move, so it says nothing about it.
+function gpsPinOf(e) {
+  return e.loc && !(e.poiId && poiById(e.poiId)) ? gpsPinReading(e.gps) : null;
+}
+
+function gpsPinLabel(gps) {
+  var how = window.Locate ? Locate.describe(gps) : '';
+  return 'Pinned by GPS' + (how ? ', ' + how : '');
+}
+
+// The fit of a property image's reference points, or null when it can't be used.
+function gpsPinFit(imgId) {
+  var img = propImages.find(function(i) { return i.id === imgId; });
+  var status = img && window.GeoFit ? GeoFit.status(img.geo) : null;
+  return status && status.calibrated ? status.fit : null;
+}
+
+// Where a GPS pin would go for a location on image imgId (none: the current
+// one): { img, moves }, where moves means onto the current image because the
+// location's own, older one has no reference points. Null when GPS can't be used.
+function gpsPinTarget(imgId) {
+  if (!window.Locate || !Locate.supported()) return null;
+  var on = propImgFile(imgId) ? imgId : currentPropId;
+  if (gpsPinFit(on)) return { img: on, moves: false };
+  return gpsPinFit(currentPropId) ? { img: currentPropId, moves: true } : null;
+}
+
+function gpsPinSay(el, text, warn) {
+  if (el.textContent !== text) el.textContent = text; // don't announce the same thing again
+  el.classList.toggle('warn', !!warn);
+}
+
+// The state of one of the three places: what it says, and whether it is reading.
+function gpsPinShow(where, text, busy, warn) {
+  var btn = document.getElementById(where + 'GpsBtn'), stop = document.getElementById(where + 'GpsStop');
+  if (!btn) return; // the page was left meanwhile
+  var at = document.activeElement, hadFocus = !!at && (at === btn || at === stop);
+  gpsPinSay(document.getElementById(where + 'GpsText'), text, warn);
+  btn.disabled = busy;
+  stop.style.display = busy ? '' : 'none';
+  if (hadFocus) (busy ? stop : btn).focus({ preventScroll: true });
+}
+
+// Show the button on the form or in the picker, or say why it isn't there.
+function gpsPinOffer(where, imgId) {
+  var to = gpsPinTarget(imgId), moves = !!to && to.moves;
+  var btn = document.getElementById(where + 'GpsBtn'), note = document.getElementById(where + 'GpsNote');
+  btn.style.display = to ? '' : 'none';
+  btn.textContent = moves ? '📍 Move pin to my location' : '📍 Use my location';
+  note.style.display = moves ? '' : 'none';
+  note.textContent = moves ? 'This location is on an older property image that has no reference points. ' +
+    'Using your location moves the pin to the current image.' : '';
+  if (where === 'form') {
+    document.getElementById('formGpsSetup').style.display =
+      !to && window.Locate && Locate.supported() && propImgFile(currentPropId) ? '' : 'none';
+  }
+}
+
+// Turn the GPS off. The read never calls back afterwards.
+function gpsPinStop() {
+  var run = gpsPinRun;
+  if (!run) return;
+  gpsPinRun = null;
+  if (run.job) run.job.cancel();
+  gpsPinShow(run.where, '', false);
+}
+
+// Read the position and hand onPin the spot on image imgId with its reading,
+// and the sentence to show. Anything else that can happen is said here.
+function gpsPinFind(where, imgId, onPin) {
+  gpsPinStop();
+  var run = gpsPinRun = { where: where, job: null };
+  gpsPinShow(where, 'Finding your position…', true);
+  run.job = Locate.get({ onProgress: function(r) {
+    if (gpsPinRun === run) gpsPinShow(where, 'Finding your position… ' + Locate.describe(r) + ' so far.', true);
+  } });
+  run.job.then(function(r) {
+    if (gpsPinRun !== run) return;
+    gpsPinRun = null;
+    var at = GeoFit.toImage(gpsPinFit(imgId).model, r.lat, r.lon);
+    var rough = !(r.acc <= GPS_PIN_ROUGH_M);
+    if (!at.inside) {
+      gpsPinShow(where, 'You\'re ' + GeoFit.formatDistance(at.outsideMetres) + ' ' + at.bearing + ' of the area this image covers.' +
+        (rough ? ' That is a rough reading, ' + Locate.describe(r) + ', so try again in the open.' : ''), false, true);
+      return;
+    }
+    gpsPinShow(where, '', false);
+    function fraction(v) { return Math.round(Math.min(1, Math.max(0, v)) * 10000) / 10000; }
+    onPin({ img: imgId, x: fraction(at.x), y: fraction(at.y) }, gpsPinReading(r),
+      (rough ? '📍 Pinned roughly where you\'re standing, ' : '📍 Pinned where you\'re standing, ') + Locate.describe(r) + '.' +
+      (rough ? ' For a better pin, try again in the open.' : ''), rough);
+  }, function(err) {
+    if (gpsPinRun !== run) return;
+    gpsPinRun = null;
+    gpsPinShow(where, err.message, false, true);
+  });
+}
+
+function gpsPinForForm() {
+  var to = gpsPinTarget(pendingLoc && pendingLoc.img);
+  if (!to || savingEntry) return;
+  gpsPinFind('form', to.img, function(loc, gps, text, rough) {
+    pendingLoc = loc;
+    pendingGps = gps;
+    pendingPoiId = null;
+    formDirty = true;
+    showFormError('');
+    updateLocUI();
+    gpsPinSay(document.getElementById('locStatus'), text, rough);
+  });
+}
+
+function gpsPinForModal() {
+  var to = gpsPinTarget(locModalImgId);
+  if (!to) return;
+  gpsPinFind('loc', to.img, function(loc, gps, text, rough) {
+    if (locModalImgId !== loc.img) {
+      locModalImgId = loc.img;
+      document.getElementById('locMapImg').src = '/property-images/' + propImgFile(loc.img);
+      locZoomReset();
+      gpsPinOffer('loc', loc.img);
+    }
+    modalLoc = loc;
+    modalGps = gps;
+    locDrawMark();
+    gpsPinShow('loc', text + ' Tap the map to adjust it.', false, rough);
+    var img = document.getElementById('locMapImg'), scroll = document.getElementById('locMapScroll');
+    scroll.scrollLeft = loc.x * img.clientWidth - scroll.clientWidth / 2;
+    scroll.scrollTop = loc.y * img.clientHeight - scroll.clientHeight / 2;
+  });
+}
+
+if (window.spaOnLeave) spaOnLeave(gpsPinStop);
 
 // ── Species select+other helpers ──
 function speciesSelectChange(prefix) {
@@ -2468,7 +2823,10 @@ function switchType() {
   if (shown === 'Practice') document.getElementById('fields-Practice').innerHTML = window.renderPracticeForm(t);
   // Census uses Route/Stand ID instead of a map location
   document.getElementById('locSection').style.display = (t === 'Census') ? 'none' : '';
-  if (t === 'Census') autoSelectCampaign();
+  if (t === 'Census') {
+    if (gpsPinRun && gpsPinRun.where === 'form') gpsPinStop();
+    autoSelectCampaign();
+  }
   // Purchases carry their own Cost field
   document.getElementById('f-costGroup').style.display = (t === 'Purchase') ? 'none' : '';
   // Moon phase applies to wildlife-activity events
@@ -2518,6 +2876,28 @@ function entryProblem(entry, type, pickedDate) {
   };
 }
 
+var SAVE_FAILED_MSG = 'This entry could not be saved, so nothing was changed. Try again — if it keeps failing, ' +
+  'the browser may be out of storage space.';
+
+// Store a brand-new entry and add it to the list in memory. Throws when it
+// wasn't saved: the local API never rejects — a failed write comes back as a
+// non-OK response, so check it; otherwise the entry would show in the list and
+// be gone after a reload.
+async function postNewEntry(entry) {
+  // Milestones only fire for brand-new entries, computed against the
+  // log as it stood before this one
+  var milestoneMsgs = checkMilestones(allEntries, entry);
+  var postResp = await fetch('/api/log', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(entry)
+  });
+  var res = postResp.ok ? await postResp.json() : null;
+  if (!res || !res.id) throw new Error('HTTP ' + postResp.status);
+  entry.id = res.id;
+  allEntries.unshift(entry);
+  showToasts(milestoneMsgs);
+}
+
 async function saveEntry() {
   if (savingEntry) return; // a second tap while the first save is in flight
   var type = document.getElementById('fType').value;
@@ -2537,6 +2917,7 @@ async function saveEntry() {
     type: type,
     photos: pendingPhotos.filter(function(p) { return p.uploaded; }).map(function(p) { return p.filename; }),
     loc: (type === 'Census') ? null : pendingLoc,
+    gps: (type === 'Census' || !pendingLoc) ? null : pendingGps,
     poiId: (type === 'Census' || !pendingLoc) ? '' : (pendingPoiId || ''),
     moon: MOON_TYPES[type] ? moonFromForm() : null,
     cost: (type === 'Purchase') ? '' : document.getElementById('f-cost').value
@@ -2574,15 +2955,13 @@ async function saveEntry() {
   var problem = entryProblem(entry, type, pickedDate);
   if (problem) { showFormError(problem.msg, problem.focus); return; }
   showFormError('');
+  gpsPinStop(); // still reading: save without waiting for it
 
   var editingId = document.getElementById('editingId').value;
   var saveBtn = document.getElementById('saveEntryBtn');
   savingEntry = true;
   saveBtn.disabled = true;
   try {
-    // The local API never rejects — a failed write comes back as a non-OK
-    // response, so check it; otherwise the entry would show in the list and
-    // be gone after a reload.
     if (editingId) {
       entry.id = editingId;
       var putResp = await fetch('/api/log/' + editingId, {
@@ -2597,23 +2976,11 @@ async function saveEntry() {
         if (entry.photos.indexOf(f) === -1) deletePhotoFile(f);
       });
     } else {
-      // Milestones only fire for brand-new entries, computed against the
-      // log as it stood before this one
-      var milestoneMsgs = checkMilestones(allEntries, entry);
-      var postResp = await fetch('/api/log', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(entry)
-      });
-      var res = postResp.ok ? await postResp.json() : null;
-      if (!res || !res.id) throw new Error('HTTP ' + postResp.status);
-      entry.id = res.id;
-      allEntries.unshift(entry);
-      showToasts(milestoneMsgs);
+      await postNewEntry(entry);
     }
   } catch (err) {
     console.error('Saving the entry failed:', err);
-    showFormError('This entry could not be saved, so nothing was changed. Try again — if it keeps failing, ' +
-      'the browser may be out of storage space.');
+    showFormError(SAVE_FAILED_MSG);
     return; // keep the form open with everything the user typed
   } finally {
     savingEntry = false;
@@ -2635,6 +3002,7 @@ async function deleteEntry() {
     showFormError('This entry could not be deleted. Try again.');
     return;
   }
+  gpsPinStop();
   allEntries = allEntries.filter(function(x) { return x.id !== id; });
   // The server removed the entry's saved photos; also clean up any photo
   // uploaded during this edit session that was never saved onto the entry
@@ -2651,11 +3019,13 @@ async function deleteEntry() {
 // ── Photos ──
 async function handlePhotoFiles(fileList) {
   var files = Array.from(fileList || []);
+  var session = photoSession;
   for (var i = 0; i < files.length; i++) {
     var file = files[i];
     var dataUrl = await readFileAsDataUrl(file);
     // Downscale per the Photos setting before anything else
     dataUrl = await downscaleForUpload(dataUrl);
+    if (session !== photoSession) return; // the entry was discarded meanwhile
     // Show optimistic preview
     var pending = { dataUrl: dataUrl, filename: file.name, uploaded: false, localUrl: dataUrl };
     pendingPhotos.push(pending);
@@ -2671,11 +3041,13 @@ async function handlePhotoFiles(fileList) {
       });
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       var res = await resp.json();
+      if (session !== photoSession) { deletePhotoFile(res.filename); return; }
       pending.filename = res.filename;
       pending.uploaded = true;
       pending.isNew = true; // uploaded this session, not yet saved on an entry
       pending.localUrl = '/photos/' + res.filename;
     } catch (err) {
+      if (session !== photoSession) return;
       pending.error = true;
       console.error('Photo upload failed:', err);
       appDialog('Photo upload failed: ' + file.name + '\n' + err.message);
@@ -2764,6 +3136,7 @@ function renderFormPhotos() {
     '<span class="photo-add-icon">+</span><span>Add Photo</span>' +
   '</button>';
   grid.innerHTML = html;
+  if (quickIsOpen()) renderQuickSheet(); // it shows the same pending photo
 }
 
 async function removeFormPhoto(i) {
@@ -2776,6 +3149,344 @@ async function removeFormPhoto(i) {
   formDirty = true;
   renderFormPhotos();
 }
+
+// ── Quick entry (photo first) ──
+// A sheet that saves an entry from a photo and a type alone. It holds its
+// photo in pendingPhotos, like the full form, so uploading, discarding and the
+// leave guard are shared; the form is closed while the sheet is open.
+// Entries saved here carry quick: true until they are next saved from the
+// full form, which puts an "Add details" prompt on their card.
+var quickType = '';
+var quickPin = null;       // where the owner is standing, if they asked for it: { loc, gps }
+var quickLoading = null;   // the photoSession whose photo is being read or uploaded
+var quickDoneTimer = null;
+
+// The form asks for these before saving; a photo can't answer them. The entry
+// says so in its notes until someone does, and the form still insists on them.
+var QUICK_NOTES = {
+  'Harvest':  { field: 'hv-notes', text: 'Quick photo entry — species not entered yet.' },
+  'Sighting': { field: 'si-notes', text: 'Quick photo entry — species not entered yet.' },
+  'Census':   { field: 'ce-notes', text: 'Quick photo entry — count not entered yet.' },
+  'Rainfall': { field: 'rf-notes', text: 'Quick photo entry — rainfall amount not entered yet.' },
+  'Purchase': { field: 'pu-notes', text: 'Quick photo entry — item and cost not entered yet.' }
+};
+
+function quickIsOpen() {
+  var m = document.getElementById('quickModal');
+  return !!m && m.classList.contains('open');
+}
+
+function quickPhotoState() {
+  var p = pendingPhotos[0];
+  if (p && p.error) return 'failed';
+  if (p && p.uploaded) return 'ready';
+  return (p || quickLoading === photoSession) ? 'loading' : 'none';
+}
+
+function quickHasPhoto() {
+  if (!quickIsOpen()) return false;
+  var state = quickPhotoState();
+  return state === 'loading' || state === 'ready';
+}
+
+// The form's own types and labels, in its order, with the practices first
+function quickTypeGroups() {
+  var types = Array.prototype.map.call(document.getElementById('fType').options, function(o) { return o.value; });
+  function isPractice(t) { return Practices.PRACTICES.indexOf(t) >= 0; }
+  return [
+    { label: 'Practices', types: types.filter(isPractice) },
+    { label: 'Other entries', types: types.filter(function(t) { return !isPractice(t); }) }
+  ];
+}
+
+// The header's camera button and "Another". The picker only opens during a
+// tap, so nothing slow may come before quickPick.
+function startQuickEntry() {
+  if (!hasUnsavedEntry()) { quickPick('camera'); return; }
+  confirmDiscardEntry().then(function(ok) { if (ok) quickPick('camera'); });
+}
+
+function quickPick(source) {
+  pickPhoto({ source: source }, openQuickSheet);
+}
+
+// Open the sheet, or if it is open already swap its photo for the new one.
+function openQuickSheet(files) {
+  if (!quickIsOpen()) {
+    if (formIsOpen()) cancelForm();
+    discardSessionPhotos(); // nothing left over from the form may show up here
+    hideQuickDone();
+    quickType = '';
+    quickPin = null;
+    gpsPinShow('quick', '', false);
+    showQuickError('');
+    buildQuickTypes();
+    document.getElementById('quickModal').classList.add('open');
+    renderQuickSheet();
+    document.getElementById('quickTitle').focus({ preventScroll: true });
+  }
+  if (files && files.length) quickAddPhoto(files[0]);
+}
+
+async function quickAddPhoto(file) {
+  discardSessionPhotos(); // a retake replaces the photo
+  showQuickError('');
+  var session = photoSession;
+  quickLoading = session;
+  renderQuickSheet();
+  await handlePhotoFiles([file]);
+  if (session !== photoSession) return; // replaced or discarded meanwhile
+  quickLoading = null;
+  if (quickIsOpen()) renderQuickSheet();
+}
+
+function buildQuickTypes() {
+  var box = document.getElementById('quickTypes');
+  box.innerHTML = quickTypeGroups().map(function(g, i) {
+    return '<div class="quick-group-label" id="quickGroup' + i + '">' + escHtml(g.label) + '</div>' +
+      '<div class="quick-types" role="group" aria-labelledby="quickGroup' + i + '">' +
+      g.types.map(function(t) {
+        return '<button type="button" class="quick-type" aria-pressed="false" data-type="' + escAttr(t) + '">' +
+          '<span aria-hidden="true">' + (TYPE_ICONS[t] || '') + '</span><span>' + escHtml(t) + '</span></button>';
+      }).join('') + '</div>';
+  }).join('');
+}
+
+function renderQuickSheet() {
+  var state = quickPhotoState();
+  var p = pendingPhotos[0];
+  var touch = pickPhoto.hasCamera ? pickPhoto.hasCamera() : true;
+  document.getElementById('quickPhoto').classList.toggle('empty', state === 'none');
+
+  var thumb = document.getElementById('quickThumb');
+  thumb.classList.toggle('failed', state === 'failed');
+  if (p && p.dataUrl && state !== 'failed') {
+    var img = thumb.querySelector('img');
+    if (!img) {
+      thumb.textContent = '';
+      img = document.createElement('img');
+      img.alt = 'Photo for this entry';
+      thumb.appendChild(img);
+    }
+    if (img.getAttribute('src') !== p.dataUrl) img.src = p.dataUrl;
+  } else {
+    thumb.textContent = state === 'failed' ? 'Upload failed' : (state === 'loading' ? 'Adding…' : '');
+  }
+
+  // With no camera to speak of, both buttons would open the same file picker
+  document.getElementById('quickTakeBtn').textContent = state === 'none'
+    ? (touch ? '📷 Take photo' : 'Choose photo') : (touch ? 'Retake photo' : 'Replace photo');
+  document.getElementById('quickLibraryBtn').style.display = touch ? '' : 'none';
+
+  document.getElementById('quickStatus').textContent =
+    state === 'loading' ? 'Adding photo…' :
+    state === 'failed' ? 'The photo could not be added. Try again or use another one.' :
+    state === 'none' ? 'Start with a photo.' :
+    quickType ? 'Ready to save.' : 'Photo added. Now choose the type.';
+
+  document.querySelectorAll('#quickTypes .quick-type').forEach(function(b) {
+    b.setAttribute('aria-pressed', b.getAttribute('data-type') === quickType ? 'true' : 'false');
+    b.disabled = savingEntry;
+  });
+  var saveBtn = document.getElementById('quickSaveBtn');
+  saveBtn.textContent = savingEntry ? 'Saving…' : 'Save';
+  saveBtn.disabled = savingEntry || !quickType || state !== 'ready';
+  ['quickTakeBtn', 'quickLibraryBtn', 'quickCancelBtn'].forEach(function(id) {
+    document.getElementById(id).disabled = savingEntry;
+  });
+  // Until the photo is in pendingPhotos the form would have nothing to show
+  document.getElementById('quickDetailsBtn').disabled = savingEntry || (state === 'loading' && !p);
+
+  // A census has a route instead of a location
+  document.getElementById('quickPinRow').style.display =
+    quickType !== 'Census' && gpsPinTarget(currentPropId) ? '' : 'none';
+  document.getElementById('quickGpsBtn').textContent = quickPin ? '📍 Update my location' : '📍 Add my location';
+  document.getElementById('quickGpsBtn').disabled = savingEntry || !!gpsPinRun;
+  document.getElementById('quickGpsRemove').style.display = quickPin ? '' : 'none';
+  document.getElementById('quickGpsRemove').disabled = savingEntry;
+}
+
+function gpsPinForQuick() {
+  var to = gpsPinTarget(currentPropId);
+  if (!to || savingEntry) return;
+  quickPin = null;
+  gpsPinFind('quick', to.img, function(loc, gps, text, rough) {
+    quickPin = { loc: loc, gps: gps };
+    gpsPinShow('quick', text, false, rough);
+    renderQuickSheet();
+  });
+  renderQuickSheet();
+}
+
+function removeQuickPin() {
+  quickPin = null;
+  gpsPinShow('quick', 'Location removed.', false);
+  renderQuickSheet();
+  document.getElementById('quickGpsBtn').focus({ preventScroll: true });
+}
+
+function showQuickError(msg) {
+  var el = document.getElementById('quickError');
+  el.textContent = msg;
+  el.style.display = msg ? '' : 'none';
+}
+
+function hideQuickSheet() {
+  gpsPinStop();
+  quickPin = null;
+  document.getElementById('quickModal').classList.remove('open');
+  // Otherwise a reload or the Back button would open the sheet again
+  if (location.hash === '#quick') history.replaceState(history.state, '', location.pathname + location.search);
+}
+
+async function requestCloseQuick() {
+  if (savingEntry) return;
+  if (!(await confirmDiscardEntry())) return;
+  discardSessionPhotos();
+  formDirty = false;
+  hideQuickSheet();
+  document.getElementById('quickBtn').focus({ preventScroll: true });
+}
+
+// "Add details now": the full form takes over the photo (even one still
+// uploading), the type and the location.
+function quickToForm() {
+  if (savingEntry) return;
+  var photos = pendingPhotos, session = photoSession, pin = quickPin;
+  pendingPhotos = []; // so opening a blank form doesn't delete them
+  hideQuickSheet();
+  showNewForm();
+  pendingPhotos = photos;
+  photoSession = session;
+  formDirty = photos.length > 0 || !!pin;
+  renderFormPhotos();
+  if (pin) {
+    pendingLoc = pin.loc;
+    pendingGps = pin.gps;
+    updateLocUI();
+  }
+  var typeSel = document.getElementById('fType');
+  if (quickType) typeSel.value = quickType;
+  switchType();
+  typeSel.focus({ preventScroll: true });
+}
+
+// The record the full form would save with everything but the photo and the
+// location (pin, may be null) left blank, dated now.
+function quickEntryRecord(type, photos, pin) {
+  if (type === 'Census') pin = null; // it has a route instead
+  var today = nowDatetimeLocal();
+  var entry = {
+    datetime: datePickerToDatetime(today),
+    type: type,
+    photos: photos,
+    loc: pin ? pin.loc : null,
+    gps: pin ? pin.gps : null,
+    poiId: '',
+    moon: MOON_TYPES[type] ? moonPhaseIndex(new Date(today + 'T12:00:00')) : null,
+    cost: '',
+    quick: true
+  };
+  if (type === 'General') {
+    entry['f-name'] = entry.name = entry['f-description'] = entry.description = '';
+  }
+  getTypeFields(type).forEach(function(f) { entry[f] = ''; });
+  if (type === 'Census') entry['ce-route'] = '';
+  if (QUICK_NOTES[type]) entry[QUICK_NOTES[type].field] = QUICK_NOTES[type].text;
+  return entry;
+}
+
+async function saveQuickEntry() {
+  if (savingEntry || !quickType || quickPhotoState() !== 'ready') return;
+  gpsPinStop(); // still reading: save without waiting for it
+  var entry = quickEntryRecord(quickType, [pendingPhotos[0].filename], quickPin);
+  savingEntry = true;
+  showQuickError('');
+  renderQuickSheet();
+  try {
+    await postNewEntry(entry);
+  } catch (err) {
+    console.error('Saving the quick entry failed:', err);
+    showQuickError(SAVE_FAILED_MSG);
+    return; // keep the sheet open with the photo and type
+  } finally {
+    savingEntry = false;
+    renderQuickSheet();
+  }
+  pendingPhotos = []; // the entry owns the photo now
+  photoSession = {};
+  formDirty = false;
+  hideQuickSheet();
+  renderList();
+  jumpToEntry(entry.id);
+  var card = document.getElementById('card-' + sanFn(entry.id));
+  if (card) {
+    card.classList.add('just-added');
+    var prompt = card.querySelector('.quick-prompt');
+    if (prompt) prompt.focus({ preventScroll: true });
+  }
+  showQuickDone(entry);
+}
+
+function showQuickDone(entry) {
+  var box = document.getElementById('quickDone');
+  function button(label, fn) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn btn-white';
+    b.textContent = label;
+    b.addEventListener('click', function() { hideQuickDone(); fn(); });
+    return b;
+  }
+  var msg = document.createElement('div');
+  msg.textContent = entry.type + ' entry saved';
+  var actions = document.createElement('div');
+  actions.className = 'quick-done-actions';
+  actions.appendChild(button('Add details', function() { requestEditEntry(entry.id); }));
+  actions.appendChild(button('📷 Another', startQuickEntry));
+  box.textContent = '';
+  box.appendChild(msg);
+  box.appendChild(actions);
+  box.style.display = '';
+  clearTimeout(quickDoneTimer);
+  quickDoneTimer = setTimeout(hideQuickDone, 10000); // the card keeps its own prompt
+}
+
+function hideQuickDone() {
+  clearTimeout(quickDoneTimer);
+  var box = document.getElementById('quickDone');
+  if (box) box.style.display = 'none';
+}
+
+(function() {
+  document.getElementById('quickTypes').addEventListener('click', function(ev) {
+    var b = ev.target.closest('[data-type]');
+    if (!b || savingEntry) return;
+    quickType = b.getAttribute('data-type');
+    if (quickType === 'Census') gpsPinStop();
+    renderQuickSheet();
+  });
+  if (window.spaOnLeave) {
+    spaOnLeave(function() { quickParked = null; clearTimeout(quickDoneTimer); });
+  }
+  if (window.spaListen) {
+    spaListen(document, 'keydown', function(ev) {
+      // A message or picker shown over the sheet handles its own keys
+      if (!quickIsOpen() || document.querySelector('.app-dialog-overlay, .ps-overlay, .help-overlay')) return;
+      if (ev.key === 'Escape') { ev.preventDefault(); requestCloseQuick(); return; }
+      if (ev.key !== 'Tab') return;
+      var btns = Array.prototype.filter.call(document.querySelectorAll('#quickModal button'), function(b) {
+        return !b.disabled && b.offsetParent !== null;
+      });
+      if (!btns.length) return;
+      var first = btns[0], last = btns[btns.length - 1], at = document.activeElement;
+      if (btns.indexOf(at) === -1 || at === (ev.shiftKey ? first : last)) {
+        ev.preventDefault();
+        (ev.shiftKey ? last : first).focus();
+      }
+    });
+  }
+})();
 
 // ── Lightbox ──
 function openFormLightbox(i) {

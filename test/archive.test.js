@@ -139,6 +139,26 @@ test('targets come back from a backup, and merging adds only new ones', async ()
   assert.deepEqual((await b.api('GET', '/api/targets')).body, [saved, added]);
 });
 
+test('reference points and GPS readings come back from a backup', async () => {
+  const geo = { aspect: 1.6, points: [{ id: '1', x: 0.1, y: 0.2, lat: 30.27, lon: -98.41, acc: null, source: 'typed', at: 'u' }] };
+  const gps = { lat: 30.27, lon: -98.41, acc: 5, at: 'u' };
+  const data = sampleData();
+  data.propertyImages[0].geo = geo;
+  data.log[0].gps = gps;
+  const b = await createBrowser({ data, files: sampleFiles() });
+  const archive = (await b.api('GET', '/api/export')).body;
+  for (const mode of ['replace', 'merge']) {
+    await b.api('POST', '/api/clear-data');
+    assert.equal((await b.api('POST', '/api/import', { archive, mode })).ok, true, mode);
+    assert.deepEqual((await b.api('GET', '/api/property-images')).body.images, data.propertyImages, mode);
+    assert.deepEqual((await b.api('GET', '/api/log')).body, data.log, mode);
+  }
+  // Like any record already here, the image is not changed by a merge import.
+  archive.data.propertyImages[0].geo = { ...geo, aspect: 2 };
+  await b.api('POST', '/api/import', { archive, mode: 'merge' });
+  assert.deepEqual((await b.api('GET', '/api/property-images')).body.images[0].geo, geo);
+});
+
 test('a backup from before targets existed imports in both modes', async () => {
   const b = await sampleBrowser();
   const archive = (await b.api('GET', '/api/export')).body;
