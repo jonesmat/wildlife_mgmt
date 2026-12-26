@@ -232,6 +232,17 @@
         addEntry('Census', 'Add a Census entry'), 'Census');
     }
 
+    // Entries saved from a photo alone (quick entry) print as they are, so say
+    // how many still wait for their details.
+    var quick = included.filter(function(e) { return e && e.quick === true; }).length;
+    if (quick) {
+      add('evidence', 'note', 'quick-entries',
+        (quick === 1 ? '1 log entry in this report was' : quick + ' log entries in this report were') +
+          ' saved as a quick photo entry and still ' + (quick === 1 ? 'needs its' : 'need their') +
+          ' details. Look for “Add details” on the entry in the Activity Log.',
+        link('/activity?year=' + year, 'Open the Activity Log'));
+    }
+
     var left = entries.length - included.length;
     if (left) {
       add('evidence', 'note', 'excluded-entries',

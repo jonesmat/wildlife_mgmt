@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Settings</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#1a4a1a">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wildlife Mgt">
 <script src="/theme.js"></script>
 <script src="/store.js"></script>
 <script src="/ui.js"></script>
@@ -76,6 +82,40 @@
 .align-legend li { margin-bottom: 3px; break-inside: avoid; }
 .align-legend .muted { color: #999; }
 .align-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
+.geo-section { margin-top: 26px; }
+.geo-section .btn, .geo-section input[type="text"] { min-height: 44px; }
+.geo-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+.geo-text { font-size: 0.86rem; color: #555; line-height: 1.5; margin-top: 8px; }
+.geo-text:empty { display: none; }
+.geo-warn { color: #a05a00; }
+#geoStatus { font-size: 0.9rem; color: #333; line-height: 1.5; margin: 10px 0; }
+#geoStatus:focus, .geo-step-title:focus { outline: none; }
+.geo-zoom { min-width: 44px; font-size: 1.1rem; line-height: 1; padding: 6px 14px; }
+.geo-map { margin-top: 8px; }
+.geo-map .align-stage { cursor: default; touch-action: manipulation; }
+.geo-map.picking .align-stage { cursor: crosshair; }
+/* The spot being marked: a ring, so the place under it stays visible. */
+.align-pin.geo-target {
+  background: radial-gradient(circle, #e01818 0 2px, transparent 2.5px); border: 3px solid #e01818;
+  box-shadow: 0 0 0 2px white, inset 0 0 0 1px white;
+}
+.align-pin.geo-here { width: 16px; height: 16px; margin: -8px 0 0 -8px; background: #1f6fd1; }
+/* padding-bottom is a share of the width, so this stays a true circle. */
+.geo-accuracy { position: absolute; inset: 0; overflow: hidden; }
+.geo-accuracy div {
+  position: absolute; height: 0; transform: translate(-50%, -50%); border-radius: 50%;
+  background: rgba(31,111,209,0.22); box-shadow: inset 0 0 0 2px rgba(31,111,209,0.8);
+}
+.geo-step { border: 2px solid #1a4a1a; border-radius: 10px; padding: 14px; margin-top: 12px; background: #fafcf8; }
+.geo-step-title { color: #1a4a1a; font-size: 0.95rem; }
+.geo-list { list-style: none; margin-top: 12px; }
+.geo-list li {
+  display: flex; gap: 10px; align-items: center; border: 1px solid #ddd; border-radius: 8px;
+  padding: 10px 12px; margin-bottom: 8px; background: white; font-size: 0.86rem; line-height: 1.5;
+}
+.geo-list .align-pin { position: static; margin: 0; flex-shrink: 0; }
+.geo-list .geo-what { flex: 1; min-width: 0; color: #555; overflow-wrap: anywhere; }
+.geo-list strong { color: #222; }
 @media (max-width: 700px) {
   .align-cols { flex-direction: column; }
   .align-scroll { max-height: 40vh; }
@@ -92,6 +132,9 @@
 <script src="/version.js"></script>
 <!-- In <body> (not <head>) so the SPA router re-runs it on soft-navigation. -->
 <script src="/photo-source.js"></script>
+<!-- In <body> for the same reason. Both only define their API again when re-run. -->
+<script src="/geo.js"></script>
+<script src="/locate.js"></script>
 <header>
   <h1>Settings</h1>
   <div class="header-actions">
@@ -133,6 +176,95 @@
         <div style="margin-top:14px">
           <button class="btn btn-primary" onclick="pickPhoto({}, uploadImage)">Upload New Image</button>
           <span id="uploadStatus" style="margin-left:10px;font-size:0.85rem;color:#777"></span>
+        </div>
+
+        <!-- Reference points that tie the current image to the ground (geo.js).
+             Filled in by renderGeo(). -->
+        <div class="geo-section" id="geoSection" style="display:none">
+          <div class="section-subtitle">Tie the Image to the Ground</div>
+          <div class="hint-block">
+            Mark a few spots on the image and give each its coordinates, so a phone can drop a pin
+            where you're standing. Two spots work, three or more catch mistakes. Pick ones far apart.
+          </div>
+          <div id="geoStatus" role="status" tabindex="-1"></div>
+
+          <div class="geo-step" id="geoStep1" style="display:none">
+            <h4 class="geo-step-title" id="geoStep1Title" tabindex="-1">Step 1 of 2: Tap the spot on the image</h4>
+            <div class="geo-text">
+              Choose a place you can find both here and on the ground: a gate, a corner post, a tank,
+              a bend in the road. Zoom in to be precise.
+            </div>
+          </div>
+
+          <div class="geo-row">
+            <button type="button" class="btn btn-secondary geo-zoom" id="geoZoomOut" aria-label="Zoom out" onclick="geoZoomBy(0.5)">&minus;</button>
+            <button type="button" class="btn btn-secondary geo-zoom" id="geoZoomIn" aria-label="Zoom in" onclick="geoZoomBy(2)">+</button>
+            <span id="geoZoomText" style="font-size:0.82rem;color:#777"></span>
+          </div>
+          <div class="align-scroll geo-map" id="geoMap">
+            <div class="align-stage" id="geoStage" onclick="geoMapTap(event)">
+              <img id="geoMapImg" alt="Property image with the reference points" draggable="false">
+              <div class="align-pins" id="geoPins"></div>
+            </div>
+          </div>
+
+          <div id="geoStep1Actions" style="display:none">
+            <div class="geo-text" id="geoSpotText" role="status"></div>
+            <div class="geo-row">
+              <button type="button" class="btn btn-primary" id="geoNextBtn" onclick="geoToStep2()">Next</button>
+              <button type="button" class="btn btn-secondary" onclick="geoCancelAdd()">Cancel</button>
+            </div>
+          </div>
+
+          <div class="geo-step" id="geoStep2" style="display:none">
+            <h4 class="geo-step-title" id="geoStep2Title" tabindex="-1">Step 2 of 2: Where is that spot?</h4>
+            <div id="geoGpsWay">
+              <div class="geo-row">
+                <button type="button" class="btn btn-primary" id="geoStandBtn" onclick="geoStandHere()">I'm standing there now</button>
+              </div>
+              <div class="geo-text" id="geoGpsText" role="status"></div>
+              <div class="geo-row" id="geoGpsActions" style="display:none">
+                <button type="button" class="btn btn-primary" id="geoGpsUseBtn" onclick="geoUseReading()">Use this position</button>
+                <button type="button" class="btn btn-secondary" id="geoGpsAgainBtn" onclick="geoStandHere()">Try again</button>
+              </div>
+            </div>
+            <div class="geo-text" id="geoGpsNone">
+              This browser can't tell the app where you are, so enter the coordinates below.
+            </div>
+            <form onsubmit="geoUseTyped(); return false" style="margin-top:16px">
+              <div class="form-group" style="max-width:340px;margin-bottom:0">
+                <label for="geoCoords">Type or paste its coordinates</label>
+                <input type="text" id="geoCoords" autocomplete="off" placeholder="30.26720, -97.74310"
+                       aria-describedby="geoCoordsHelp" oninput="geoTypedChanged()">
+              </div>
+              <div class="geo-text" id="geoCoordsHelp">In a map app, press and hold on the spot, then copy the numbers it shows.</div>
+              <div class="geo-text" id="geoTypedText" role="status"></div>
+              <div class="geo-row">
+                <button type="button" class="btn btn-secondary" id="geoNegativeBtn" style="display:none" onclick="geoMakeNegative()"></button>
+                <button type="submit" class="btn btn-primary" id="geoTypedBtn">Use these coordinates</button>
+              </div>
+            </form>
+            <div class="geo-row" style="margin-top:18px">
+              <button type="button" class="btn btn-secondary" onclick="geoBackToStep1()">Back</button>
+              <button type="button" class="btn btn-secondary" onclick="geoCancelAdd()">Cancel</button>
+            </div>
+          </div>
+
+          <div id="geoOverview">
+            <div id="geoCheck">
+              <div class="geo-row">
+                <button type="button" class="btn btn-secondary" id="geoHereBtn" onclick="geoShowHere()">Show where I am</button>
+              </div>
+              <div class="geo-text" id="geoHereText" role="status"></div>
+              <div class="geo-text" id="geoCheckText"></div>
+            </div>
+            <ul class="geo-list" id="geoList"></ul>
+            <div class="geo-row">
+              <button type="button" class="btn btn-primary" id="geoAddBtn" onclick="geoStartAdd()">Add a reference point</button>
+              <button type="button" class="btn btn-secondary" id="geoClearBtn" style="color:#8b1a1a" onclick="geoRemoveAll()">Remove all</button>
+            </div>
+            <div class="geo-text" id="geoFullText"></div>
+          </div>
         </div>
 
         <div id="pastImagesSection" style="display:none;margin-top:26px">
@@ -670,6 +802,22 @@ Rules:
         <div id="persistRefused" role="status"></div>
       </div>
 
+      <!-- Installing to the home screen. Filled in by renderInstall(). -->
+      <div class="hint-block" id="installRow" style="display:none">
+        <strong>Install this app</strong>
+        <div role="status">
+          <div id="installOutcome"></div>
+          <div id="installText"></div>
+        </div>
+        <button class="btn btn-secondary" id="installBtn" style="margin:8px 0 4px;display:none" onclick="installApp()">Install</button>
+        <div id="installIosNote" style="display:none;margin-top:6px">
+          <strong>Your records don't move over by themselves.</strong> On an iPhone or iPad the installed app
+          keeps its own separate data. <a href="#data" style="color:#1a6a1a" onclick="scrollToDataControl('dataBackup'); return false">Export a backup</a>
+          here first. Then open the app from its new icon while you have signal, and restore the backup there.
+          From then on, use only the installed app.
+        </div>
+      </div>
+
       <!-- 1. Primary action: back up. -->
       <div class="sub-section" id="dataBackup" style="margin-top:20px">
         <div class="section-subtitle">Back up your data</div>
@@ -817,7 +965,7 @@ Rules:
     <div id="alignPinStep">
       <h3 class="align-title">Line up the new property image</h3>
       <p class="align-hint">
-        So existing locations land in the right place, pin the <strong>same spots</strong> on both
+        <span id="alignWhy">So existing locations land in the right place</span>, pin the <strong>same spots</strong> on both
         images: click a spot on the current image, then that spot on the new one. Add at least
         <strong>3 pairs</strong>, spread far apart (road intersections, building corners, pond edges).
         A 4th pair lets the app check the fit.
@@ -859,9 +1007,9 @@ Rules:
     </div>
 
     <div id="alignPreviewStep" style="display:none">
-      <h3 class="align-title">Check recent locations</h3>
+      <h3 class="align-title" id="alignPreviewTitle">Check recent locations</h3>
       <p class="align-hint">
-        Recent activities as they sit on the current image (left) and where they will land on the new
+        <span id="alignPreviewWhat">Recent activities</span> as they sit on the current image (left) and where they will land on the new
         image (right). If they line up with the same spots, accept the change.
       </p>
       <div class="align-cols">
@@ -962,6 +1110,8 @@ function render() {
         (current.name ? ' &middot; ' + escHtml(current.name) : '') + '</div>';
   }
 
+  renderGeo();
+
   var past = images.filter(function(img) { return img.id !== currentId; });
   past.sort(function(a, b) { return (b.uploadedAt || '') < (a.uploadedAt || '') ? -1 : 1; });
   var section = document.getElementById('pastImagesSection');
@@ -1028,15 +1178,17 @@ function uploadImage(fileList) {
       var dataUrl = await downscaleForUpload(reader.result);
       var thumbUrl = await makeScaledDataUrl(dataUrl, 480, 0.72);
       var upload = { dataUrl: dataUrl, thumbUrl: thumbUrl, filename: file.name };
-      // Replacing an image that already has locations on it: have the user line
-      // the two up first so those locations move onto the new image.
+      // Replacing an image that already has locations on it, or is tied to the
+      // ground: have the user line the two up first so that carries over.
       var placed = currentId ? await placedOnImage(currentId) : null;
+      var geoCount = geoPoints(geoImage()).length;
       status.textContent = '';
-      if (placed && placed.total) {
+      if (needsAlign(placed, geoCount)) {
         openAlign(upload, placed);
         return;
       }
-      await postPropertyImage(upload);
+      var res = await postPropertyImage(upload);
+      if (geoCount) appDialog('New property image saved. ' + geoCarriedText(geoCount, res && res.geoCarried));
     } catch (err) {
       status.textContent = '';
       showSaveError(err, 'The property image was not saved.');
@@ -1045,8 +1197,35 @@ function uploadImage(fileList) {
   reader.readAsDataURL(file);
 }
 
+// Fewer than two reference points can't be carried over, so they alone are no
+// reason to line the images up.
+function needsAlign(placed, geoCount) {
+  return !!placed && (placed.total > 0 || geoCount >= 2);
+}
+
+// What became of the old image's reference points; '' when it had none.
+function geoCarriedText(had, carried) {
+  if (!had) return '';
+  if (!carried) {
+    return had === 1 ? 'The reference point couldn\'t be carried over — set it up again below.'
+      : 'The reference points couldn\'t be carried over — set them up again below.';
+  }
+  if (carried < had) return carried + ' of your ' + had + ' reference points were carried over. The rest fall outside the new image.';
+  return 'Your ' + had + ' reference points were carried over.';
+}
+
+// An image's width / height, or undefined when it can't be read.
+function imageAspect(dataUrl) {
+  return new Promise(function(resolve) {
+    var img = new Image();
+    img.onload = function() { resolve(img.naturalHeight ? img.naturalWidth / img.naturalHeight : undefined); };
+    img.onerror = function() { resolve(undefined); };
+    img.src = dataUrl;
+  });
+}
+
 async function postPropertyImage(upload, realign) {
-  var body = Object.assign({}, upload);
+  var body = Object.assign({ aspect: await imageAspect(upload.dataUrl) }, upload);
   if (realign) body.realign = realign;
   var res = await apiSend('POST', '/api/property-images', body); // callers report a failure
   await load();
@@ -1071,6 +1250,418 @@ async function placedOnImage(imgId) {
   return p;
 }
 
+// ── Tying the current image to the ground ──
+// Reference points: spots whose place on the image and coordinates are both
+// known. They are stored on the image as image.geo; the maths is in geo.js.
+
+var GEO_MAX_POINTS = 8;       // the store refuses more
+var GEO_ZOOM_MAX = 8;
+var GEO_FAR_M = 50000;        // farther than this from every other point is suspicious
+var GEO_ROUGH_M = 30;         // a reading worse than this makes a poor reference point
+var GEO_TEXAS = { south: 25.5, north: 37, west: -107, east: -93 }; // generous
+
+var geoShownId = null;  // the image the section is showing
+var geoZoom = 1;
+var geoAdd = null;      // while adding a point: { step, x, y, reading }
+var geoHere = null;     // "Show where I am": { x, y, width } on the image, in fractions
+var geoJob = null;      // the running Locate.get
+var geoSaving = false;
+
+function geoImage() {
+  return images.find(function(i) { return i.id === currentId; }) || null;
+}
+
+// The image's usable points. geo.js skips the others too, so an index here is
+// the point's number in its messages.
+function geoPoints(img) {
+  return img && img.geo && Array.isArray(img.geo.points) && window.GeoFit ? img.geo.points.filter(GeoFit.validPoint) : [];
+}
+
+function geoShow(id, on) {
+  document.getElementById(id).style.display = on ? '' : 'none';
+}
+
+function geoText(id, text, warn) {
+  var el = document.getElementById(id);
+  if (el.textContent !== text) el.textContent = text; // don't announce the same thing again
+  el.classList.toggle('geo-warn', !!warn);
+}
+
+// Move focus only when it was lost: its button was hidden, disabled or removed.
+function geoKeepFocus(id) {
+  var at = document.activeElement;
+  if (!at || at === document.body || at.disabled || !at.offsetParent) document.getElementById(id).focus();
+}
+
+function geoReset() {
+  geoStopLocating();
+  geoAdd = null;
+  geoHere = null;
+  geoText('geoHereText', '');
+  document.getElementById('geoHereBtn').disabled = false;
+}
+
+function renderGeo() {
+  var section = document.getElementById('geoSection');
+  if (!section) return; // the page was left meanwhile
+  var img = geoImage();
+  var ready = !!img && !!window.GeoFit && !!window.Locate;
+  section.style.display = ready ? '' : 'none';
+  if (!ready || img.id !== geoShownId) geoReset();
+  if (!ready) { geoShownId = null; return; }
+  if (img.id !== geoShownId) {
+    geoShownId = img.id;
+    document.getElementById('geoMapImg').src = '/property-images/' + sanFn(img.filename);
+    geoSetZoom(1);
+  }
+
+  var points = geoPoints(img), status = GeoFit.status(img.geo), step = geoAdd ? geoAdd.step : 0;
+  document.getElementById('geoStatus').innerHTML = geoStatusHtml(status);
+  document.getElementById('geoMap').classList.toggle('picking', step === 1);
+  geoShow('geoStep1', step === 1);
+  geoShow('geoStep1Actions', step === 1);
+  geoShow('geoStep2', step === 2);
+  geoShow('geoOverview', !step);
+  geoDrawPins();
+
+  geoShow('geoCheck', status.calibrated);
+  geoShow('geoHereBtn', Locate.supported());
+  geoText('geoCheckText', geoCheckText(status, Locate.supported()));
+  document.getElementById('geoList').innerHTML = geoListHtml(points, status);
+  document.getElementById('geoAddBtn').disabled = points.length >= GEO_MAX_POINTS;
+  geoShow('geoClearBtn', points.length > 0);
+  geoText('geoFullText', points.length >= GEO_MAX_POINTS
+    ? 'An image can have at most ' + GEO_MAX_POINTS + ' reference points. Remove one to add another.' : '');
+}
+
+function geoStatusHtml(status) {
+  var n = status.n, fit = status.fit;
+  if (!n) return 'Not set up yet.';
+  if (n === 1) return '1 point so far — add at least one more.';
+  if (!status.calibrated) {
+    return n + ' points so far, but they can\'t be used yet. <span class="geo-warn">' + escHtml(fit.message) + '</span>';
+  }
+  var said = ['<strong>Set up with ' + n + ' points.</strong>',
+    'The image covers ' + escHtml(GeoFit.formatDistance(fit.metersPerWidth)) + ' across.'];
+  var top = geoTopFaces(fit.rotationDeg);
+  if (top !== 'north') said.push('The top of the image points ' + top + '.');
+  if (n > 2) said.push('The points agree with each other to ' + escHtml(GeoFit.formatDistance(fit.rms)) + '.');
+  // One wrong point throws the others off too, so name only the worst; it comes first.
+  var off = 0;
+  return said.join(' ') + fit.warnings.filter(function(w) {
+    return w.code !== 'point-off' || !off++;
+  }).map(function(w) { return '<div class="geo-warn">' + escHtml(w.message) + '</div>'; }).join('') +
+    (off > 1 ? '<div class="geo-warn">Other points may look off until that one is fixed.</div>' : '');
+}
+
+function geoTopFaces(degrees) {
+  var names = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+  return names[(Math.round(degrees / 45) + 8) % 8];
+}
+
+function geoCheckText(status, canLocate) {
+  if (!status.calibrated) return '';
+  var intro = canLocate ? 'Out on the property, use this to see whether the dot lands where you\'re standing.'
+    : 'This browser can\'t tell the app where you are, so it can\'t show you on the image.';
+  if (status.n < 3) return intro;
+  return intro + ' From your desk, check how far each point sits from where the points together put it: ' +
+    status.fit.residuals.map(function(m, i) { return 'point ' + (i + 1) + ', ' + GeoFit.formatDistance(m); }).join('; ') + '.';
+}
+
+function geoListHtml(points, status) {
+  return points.map(function(p, i) {
+    var how = p.source === 'gps' ? 'Standing there' + (Locate.describe(p) ? ', ' + Locate.describe(p) : '') : 'Typed';
+    return '<li><span class="align-pin">' + (i + 1) + '</span>' +
+      '<div class="geo-what"><strong>' + escHtml(GeoFit.formatCoords(p.lat, p.lon)) + '</strong><br>' + escHtml(how) +
+        (status.calibrated && points.length > 2
+          ? '<br>' + escHtml(GeoFit.formatDistance(status.fit.residuals[i])) + ' from where the points together put it' : '') +
+      '</div>' +
+      '<button type="button" class="btn btn-secondary" style="color:#8b1a1a;padding:5px 12px" data-idx="' + i + '"' +
+        ' aria-label="Remove point ' + (i + 1) + '" onclick="geoRemove(this)">Remove</button></li>';
+  }).join('');
+}
+
+// ── Its map: the image in a scrolling box, with markers that don't zoom ──
+
+function geoDrawPins() {
+  var html = '';
+  if (geoHere) {
+    var w = geoHere.width * 100;
+    html += '<div class="geo-accuracy"><div style="left:' + (geoHere.x * 100) + '%;top:' + (geoHere.y * 100) + '%;width:' + w +
+      '%;padding-bottom:' + w + '%"></div></div>';
+  }
+  html += geoPoints(geoImage()).map(function(p, i) { return pinHtml(p, i + 1, ''); }).join('');
+  if (geoHere) html += pinHtml(geoHere, '', 'geo-here');
+  if (geoAdd && geoAdd.x !== undefined) html += pinHtml(geoAdd, '', 'geo-target');
+  document.getElementById('geoPins').innerHTML = html;
+}
+
+function geoSetZoom(z) {
+  var box = document.getElementById('geoMap'), stage = document.getElementById('geoStage');
+  // Keep whatever is in the middle of the box there.
+  var x = (box.scrollLeft + box.clientWidth / 2) / (stage.offsetWidth || 1);
+  var y = (box.scrollTop + box.clientHeight / 2) / (stage.offsetHeight || 1);
+  geoZoom = z;
+  stage.style.width = (z * 100) + '%';
+  geoCenterOn(x, y);
+  document.getElementById('geoZoomOut').disabled = z <= 1;
+  document.getElementById('geoZoomIn').disabled = z >= GEO_ZOOM_MAX;
+  document.getElementById('geoZoomText').textContent = 'Zoom ' + z + '\u00d7';
+}
+
+function geoZoomBy(factor) {
+  geoSetZoom(Math.min(GEO_ZOOM_MAX, Math.max(1, geoZoom * factor)));
+}
+
+function geoCenterOn(x, y) {
+  var box = document.getElementById('geoMap'), stage = document.getElementById('geoStage');
+  box.scrollLeft = x * stage.offsetWidth - box.clientWidth / 2;
+  box.scrollTop = y * stage.offsetHeight - box.clientHeight / 2;
+}
+
+function geoMapTap(ev) {
+  if (!geoAdd || geoAdd.step !== 1) return;
+  var r = document.getElementById('geoMapImg').getBoundingClientRect();
+  var x = (ev.clientX - r.left) / r.width, y = (ev.clientY - r.top) / r.height;
+  if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return;
+  geoAdd.x = Math.round(x * 10000) / 10000;
+  geoAdd.y = Math.round(y * 10000) / 10000;
+  geoDrawPins();
+  geoSpotMarked();
+}
+
+// ── Adding a point ──
+
+function geoSpotMarked() {
+  var marked = geoAdd.x !== undefined;
+  document.getElementById('geoNextBtn').disabled = !marked;
+  geoText('geoSpotText', marked ? 'Spot marked. Tap again to move it, or go on to the next step.' : 'No spot marked yet.');
+}
+
+function geoStartAdd() {
+  geoReset();
+  geoAdd = { step: 1 };
+  renderGeo();
+  geoSpotMarked();
+  document.getElementById('geoStep1Title').focus();
+}
+
+function geoToStep2() {
+  if (!geoAdd || geoAdd.x === undefined) return;
+  geoAdd.step = 2;
+  geoAdd.reading = null;
+  document.getElementById('geoCoords').value = '';
+  renderGeo();
+  geoShow('geoGpsWay', Locate.supported());
+  geoShow('geoGpsNone', !Locate.supported());
+  geoShowReading('', false);
+  geoTypedChanged();
+  document.getElementById('geoStep2Title').focus();
+}
+
+function geoBackToStep1() {
+  if (!geoAdd || geoSaving) return;
+  geoStopLocating();
+  geoAdd.step = 1;
+  renderGeo();
+  geoSpotMarked();
+  document.getElementById('geoStep1Title').focus();
+}
+
+function geoCancelAdd() {
+  if (geoSaving) return;
+  geoReset();
+  renderGeo();
+  document.getElementById('geoAddBtn').focus();
+}
+
+// Only one position read runs at a time; a stopped one never calls back.
+function geoLocate(onProgress, onReading, onFail) {
+  geoStopLocating();
+  geoJob = Locate.get({ onProgress: onProgress });
+  geoJob.then(function(r) { geoJob = null; onReading(r); }, function(err) { geoJob = null; onFail(err.message); });
+}
+
+function geoStopLocating() {
+  if (geoJob) geoJob.cancel();
+  geoJob = null;
+}
+
+// The state of "I'm standing there now": what it says, and whether it is busy.
+function geoShowReading(text, busy, warn) {
+  var ended = !busy && !!text;
+  geoText('geoGpsText', text, warn);
+  geoShow('geoStandBtn', !ended);
+  document.getElementById('geoStandBtn').disabled = busy;
+  geoShow('geoGpsActions', ended);
+  geoShow('geoGpsUseBtn', ended && !!geoAdd.reading);
+}
+
+function geoStandHere() {
+  geoAdd.reading = null;
+  geoShowReading('Finding your position. Stay on the spot…', true);
+  geoLocate(function(r) {
+    geoShowReading('Finding your position. Stay on the spot… ' + Locate.describe(r) + ' so far.', true);
+  }, function(r) {
+    var rough = r.acc > GEO_ROUGH_M;
+    geoAdd.reading = r;
+    geoShowReading('You\'re at ' + GeoFit.formatCoords(r.lat, r.lon) + ', ' + Locate.describe(r) + '.' +
+      (rough ? ' That is too rough for a good match. Wait a little in the open, then try again.' : ''), false, rough);
+    geoKeepFocus(rough ? 'geoGpsAgainBtn' : 'geoGpsUseBtn');
+  }, function(message) {
+    geoShowReading(message, false, true);
+    geoKeepFocus('geoGpsAgainBtn');
+  });
+}
+
+function geoUseReading() {
+  var r = geoAdd && geoAdd.reading;
+  if (r) geoAddPoint({ lat: r.lat, lon: r.lon, acc: r.acc, source: 'gps', at: r.at });
+}
+
+// A Texas latitude with an east longitude: almost always a lost minus sign.
+function geoLostMinus(c) {
+  return !!c && c.lon > 0 && c.lat >= GEO_TEXAS.south && c.lat <= GEO_TEXAS.north;
+}
+
+function geoTypedChanged() {
+  var text = document.getElementById('geoCoords').value.trim();
+  var c = GeoFit.parseCoords(text), lost = geoLostMinus(c);
+  document.getElementById('geoTypedBtn').disabled = !c;
+  geoShow('geoNegativeBtn', lost);
+  if (lost) document.getElementById('geoNegativeBtn').textContent = 'Use ' + (-c.lon).toFixed(5);
+  geoText('geoTypedText', !text ? ''
+    : !c ? 'Enter the latitude, then the longitude, like 30.26720, -97.74310.'
+    : 'This reads as ' + GeoFit.formatCoords(c.lat, c.lon) + '.' +
+      (lost ? ' Longitude is negative in Texas. Use ' + (-c.lon).toFixed(5) + '?' : ''), lost);
+}
+
+function geoMakeNegative() {
+  var box = document.getElementById('geoCoords'), c = GeoFit.parseCoords(box.value);
+  if (!geoLostMinus(c)) return;
+  box.value = c.lat + ', ' + (-c.lon);
+  geoTypedChanged();
+  document.getElementById('geoTypedBtn').focus();
+}
+
+function geoUseTyped() {
+  var c = GeoFit.parseCoords(document.getElementById('geoCoords').value);
+  if (c) geoAddPoint({ lat: c.lat, lon: c.lon, acc: null, source: 'typed', at: new Date().toISOString() });
+}
+
+// Reasons to ask before saving a point: [] when it looks right.
+function geoDoubts(p, points) {
+  var out = [], T = GEO_TEXAS;
+  if (p.lat < T.south || p.lat > T.north || p.lon < T.west || p.lon > T.east) {
+    out.push(GeoFit.formatCoords(p.lat, p.lon) + ' is outside Texas. Check for a mistyped number or a missing minus sign.');
+  }
+  var nearest = Math.min.apply(null, points.map(function(q) { return GeoFit.distance(p, q); }));
+  if (points.length && nearest > GEO_FAR_M) {
+    out.push('It is ' + GeoFit.formatDistance(nearest) + ' from ' +
+      (points.length === 1 ? 'your other reference point' : 'the nearest of your other reference points') +
+      ', too far to be on the same property.');
+  }
+  return out;
+}
+
+async function geoAddPoint(ground) {
+  if (geoSaving || !geoAdd) return;
+  geoSaving = true;
+  try {
+    var img = geoImage(), points = geoPoints(img);
+    var point = Object.assign({ x: geoAdd.x, y: geoAdd.y }, ground);
+    var doubts = geoDoubts(point, points);
+    if (doubts.length && !(await appConfirm(doubts.join('\n'), 'Is this the right place?', 'Use it anyway'))) return;
+    if (!(await geoSave(img, points.concat([point]), 'The reference point was not saved.'))) return;
+    geoReset();
+    renderGeo();
+    document.getElementById('geoStatus').focus();
+  } finally {
+    geoSaving = false;
+    if (geoAdd && document.getElementById('geoSection')) geoKeepFocus('geoStep2Title'); // not saved: the step stays open
+  }
+}
+
+// Store img's reference points. False when that failed (the user has been told).
+async function geoSave(img, points, failed) {
+  var el = document.getElementById('geoMapImg');
+  var aspect = el.naturalHeight ? el.naturalWidth / el.naturalHeight : img.geo && img.geo.aspect;
+  if (points.length && !aspect) {
+    await appDialog('The property image hasn\'t finished loading. Wait a moment, then try again.');
+    return false;
+  }
+  // An imported backup may hold details the store would refuse the whole list for.
+  var list = points.map(function(p) {
+    return Object.assign({}, p, { acc: p.acc >= 0 && typeof p.acc === 'number' ? p.acc : null, source: p.source === 'gps' ? 'gps' : 'typed' });
+  });
+  try {
+    var res = await apiSend('PUT', '/api/property-images/' + encodeURIComponent(img.id) + '/geo', { aspect: aspect, points: list });
+    if (res.geo) img.geo = res.geo; else delete img.geo;
+  } catch (err) {
+    await showSaveError(err, failed);
+    return false;
+  }
+  return !!document.getElementById('geoSection'); // false too when the page was left meanwhile
+}
+
+async function geoRemovePoints(keep, message, title, label) {
+  var img = geoImage();
+  if (!(await appConfirm(message, title, label))) return;
+  if (!(await geoSave(img, keep, 'The reference points were not changed.'))) return;
+  geoReset();
+  renderGeo();
+  document.getElementById('geoStatus').focus();
+}
+
+function geoRemove(btn) {
+  var i = Number(btn.getAttribute('data-idx')), points = geoPoints(geoImage());
+  if (!points[i]) return;
+  geoRemovePoints(points.filter(function(p, j) { return j !== i; }),
+    points.length === 2 ? 'With one point left, the app can\'t place you on this image until you add another.'
+      : 'The points after it are renumbered. Locations you\'ve already placed stay where they are.',
+    'Remove point ' + (i + 1) + '?', 'Remove');
+}
+
+function geoRemoveAll() {
+  geoRemovePoints([], 'The app won\'t be able to place you on this image until you set it up again. ' +
+    'Locations you\'ve already placed stay where they are.', 'Remove all reference points?', 'Remove all');
+}
+
+// ── Checking it ──
+
+function geoShowHere() {
+  var btn = document.getElementById('geoHereBtn');
+  geoHere = null;
+  geoDrawPins();
+  btn.disabled = true;
+  geoText('geoHereText', 'Finding your position…');
+  function ended(text, warn) {
+    btn.disabled = false;
+    geoText('geoHereText', text, warn);
+    geoKeepFocus('geoHereBtn');
+  }
+  geoLocate(function(r) {
+    geoText('geoHereText', 'Finding your position… ' + Locate.describe(r) + ' so far.');
+  }, function(r) {
+    var status = GeoFit.status((geoImage() || {}).geo);
+    if (!status.calibrated) { ended(''); return; }
+    var at = GeoFit.toImage(status.fit.model, r.lat, r.lon);
+    if (!at.inside) {
+      ended('You\'re ' + GeoFit.formatDistance(at.outsideMetres) + ' ' + at.bearing +
+        ' of the area this image covers. Your position is ' + Locate.describe(r) + '.');
+      return;
+    }
+    geoHere = { x: at.x, y: at.y, width: 2 * GeoFit.accuracyFraction(status.fit.model, r.acc) };
+    geoDrawPins();
+    geoCenterOn(at.x, at.y);
+    document.getElementById('geoMap').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    ended('The blue dot is you, ' + Locate.describe(r) + '. You should be somewhere inside the circle. ' +
+      'If the dot is clearly in the wrong place, check your reference points.');
+  }, function(message) { ended(message, true); });
+}
+
+if (window.spaOnLeave) spaOnLeave(geoStopLocating);
+
 // ── Align a new property image to the current one ──
 // The user pins matching spots on both images; a least-squares affine fit
 // maps old-image fractions (0..1) to new-image fractions, which handles a
@@ -1080,7 +1671,13 @@ var align = null; // { upload, placed, oldPins, newPins, m, zoom }
 var ALIGN_PREVIEW_MAX = 10;
 
 function openAlign(upload, placed) {
-  align = { upload: upload, placed: placed, fromId: currentId, oldPins: [], newPins: [], m: null, zoom: 1 };
+  align = { upload: upload, placed: placed, geo: geoPoints(geoImage()), fromId: currentId, oldPins: [], newPins: [], m: null, zoom: 1 };
+  var onlyGeo = !placed.total; // nothing to move but the reference points
+  document.getElementById('alignWhy').textContent = onlyGeo
+    ? 'So your reference points carry over' : 'So existing locations land in the right place';
+  document.getElementById('alignPreviewBtn').textContent = onlyGeo ? 'Preview Reference Points' : 'Preview Locations';
+  document.getElementById('alignPreviewTitle').textContent = onlyGeo ? 'Check the reference points' : 'Check recent locations';
+  document.getElementById('alignPreviewWhat').textContent = onlyGeo ? 'Your reference points' : 'Recent activities';
   var oldSrc = '/property-images/' + sanFn(imgFileById(currentId));
   document.getElementById('alignOldImg').src = oldSrc;
   document.getElementById('alignBeforeImg').src = oldSrc;
@@ -1258,6 +1855,18 @@ function showAlignPreview() {
       (e.poiName ? ' &middot; ' + escHtml(e.poiName) : '') + '</span>' +
       (inside ? '' : ' <span class="muted">(outside the new image &mdash; stays on the current one)</span>') + '</li>';
   });
+  // How many reference points the store will carry: none, unless two or more fit
+  var geoKept = align.geo.filter(function(p) { return inUnit(applyAffine(m, p)); }).length;
+  if (geoKept < 2) geoKept = 0;
+  if (!placed.total) {
+    align.geo.forEach(function(p, i) {
+      var q = applyAffine(m, p), inside = inUnit(q);
+      before += pinHtml(p, i + 1, '');
+      if (inside) after += pinHtml(q, i + 1, 'after');
+      legend += '<li>' + escHtml(GeoFit.formatCoords(p.lat, p.lon)) +
+        (inside ? '' : ' <span class="muted">(outside the new image)</span>') + '</li>';
+    });
+  }
   document.getElementById('alignBeforePins').innerHTML = before;
   document.getElementById('alignAfterPins').innerHTML = after;
   document.getElementById('alignLegend').innerHTML = legend ||
@@ -1277,11 +1886,15 @@ function showAlignPreview() {
   if (placed.pois.length) parts.push(placed.pois.length + ' point' + (placed.pois.length === 1 ? '' : 's') + ' of interest');
   if (placed.routes.length) parts.push(placed.routes.length + ' route' + (placed.routes.length === 1 ? '' : 's'));
   var sum = document.getElementById('alignSummary');
-  sum.classList.toggle('warn', kept > 0);
-  sum.textContent = 'Showing the ' + recent.length + ' most recent of ' + parts.join(', ') + ' on the current image. ' +
+  sum.classList.toggle('warn', kept > 0 || geoKept < align.geo.length);
+  var geoNote = !align.geo.length ? '' :
+    geoKept ? geoKept + ' of ' + align.geo.length + ' reference points will be carried over.' :
+    align.geo.length === 1 ? 'The reference point can\'t be carried over. You\'ll need to set it up again on the new image.' :
+    'The reference points can\'t be carried over. You\'ll need to set them up again on the new image.';
+  sum.textContent = !placed.total ? geoNote : 'Showing the ' + recent.length + ' most recent of ' + parts.join(', ') + ' on the current image. ' +
     'Accepting moves ' + moved + ' of them onto the new image' +
     (kept ? '; ' + kept + (kept === 1 ? ' falls outside it and stays' : ' fall outside it and stay') +
-      ' on the current image (still viewable there).' : '.');
+      ' on the current image (still viewable there).' : '.') + (geoNote ? ' ' + geoNote : '');
 
   document.getElementById('alignPinStep').style.display = 'none';
   document.getElementById('alignPreviewStep').style.display = '';
@@ -1297,12 +1910,18 @@ async function acceptAlign() {
   var btn = document.getElementById('alignAcceptBtn');
   btn.disabled = true;
   try {
+    var hadPlaced = align.placed.total, hadGeo = align.geo.length;
     var res = await postPropertyImage(align.upload, { fromId: align.fromId, m: align.m });
     closeAlign();
     var mv = res && res.moved;
     if (mv) {
-      appDialog('New property image saved. ' + mv.moved + ' location' + (mv.moved === 1 ? '' : 's') + ' moved onto it' +
-        (mv.kept ? '; ' + mv.kept + ' stayed on the previous image.' : '.'));
+      var said = ['New property image saved.'];
+      if (hadPlaced) {
+        said.push(mv.moved + ' location' + (mv.moved === 1 ? '' : 's') + ' moved onto it' +
+          (mv.kept ? '; ' + mv.kept + ' stayed on the previous image.' : '.'));
+      }
+      if (hadGeo) said.push(geoCarriedText(hadGeo, res.geoCarried));
+      appDialog(said.join(' '));
     }
   } catch (err) {
     showSaveError(err, 'The property image was not saved.');
@@ -1334,7 +1953,7 @@ function showPane(p) {
   // Remember the open pane in the URL so a refresh (or bookmark) returns to it
   if (location.hash !== '#' + p) history.replaceState(null, '', '#' + p);
   if (p === 'data' && typeof renderBackupStatus === 'function') renderBackupStatus();
-  if (p === 'data') renderPersistence();
+  if (p === 'data') { renderPersistence(); renderInstall(); }
   // On mobile the sidebar is a horizontally scrolling bar — keep the
   // highlighted item centered in it (no-op on desktop, where the list
   // doesn't overflow horizontally).
@@ -1727,6 +2346,46 @@ function scrollToDataControl(id) {
 (window.spaListen || function(t, type, fn) { t.addEventListener(type, fn); })(window, 'wm-storage-persistence', function() {
   renderPersistence();
 });
+
+// "Install this app" row. The state comes from window.appInstall (ui.js).
+function renderInstall() {
+  var row = document.getElementById('installRow');
+  if (!window.appInstall || !row) return;
+  var state = appInstall.state();
+  var why = 'Browsers are more likely to keep your data when the app is installed. ';
+  document.getElementById('installText').textContent = {
+    installed: 'Installed on this device.',
+    available: why + 'It also opens full screen from its own icon, with or without signal.',
+    installing: 'Your browser is adding it now. Look for the icon on your home screen or in your list of apps.',
+    ios: why + 'Tap the Share button (it may be inside your browser\'s menu), then "Add to Home Screen". ' +
+      'If you don\'t see that choice, open this page in Safari and try there.',
+    menu: why + 'Open your browser\'s menu and look for "Install" or "Add to Home screen". ' +
+      'If it isn\'t there, the app may already be installed, or this browser can\'t install it. The app still works here in the browser.',
+    unsupported: 'We can\'t install the app from this page in this browser. The app still works here in the browser.'
+  }[state];
+  document.getElementById('installBtn').style.display = state === 'available' ? '' : 'none';
+  document.getElementById('installIosNote').style.display = state === 'ios' ? '' : 'none';
+  if (state !== 'menu') document.getElementById('installOutcome').textContent = '';
+  row.style.display = '';
+}
+
+async function installApp() {
+  var btn = document.getElementById('installBtn');
+  btn.disabled = true;
+  var outcome = await appInstall.prompt();
+  var el = document.getElementById('installOutcome');
+  if (!el) return; // the page was left meanwhile
+  btn.disabled = false;
+  el.textContent = outcome === 'accepted' ? '' :
+    outcome === 'dismissed' ? 'Not installed. You can still do it later.' :
+    'The browser didn\'t open its install question.';
+  renderInstall();
+}
+
+if (window.appInstall) {
+  var stopInstallWatch = appInstall.onChange(renderInstall);
+  if (window.spaOnLeave) spaOnLeave(stopInstallWatch);
+}
 
 function extMime(name) {
   var ext = String(name).split('.').pop().toLowerCase();

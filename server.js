@@ -49,7 +49,7 @@ app.use((req, res, next) => {
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'no-referrer',
-    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(self)',
     // allow-popups (not plain same-origin): the Google OAuth popup used by
     // the optional Drive sync must keep its opener link to hand back tokens.
     'Cross-Origin-Opener-Policy': 'same-origin-allow-popups'

@@ -267,6 +267,23 @@ test('excluded entries are counted once, whatever their type, for this year only
   assert.match(f.text, /^2 of the 5 log entries for 2025 are excluded/);
 });
 
+test('quick photo entries still waiting for details are noted, unless excluded', async () => {
+  const input = await clean();
+  input.log.push({ id: 'q1', type: 'Sighting', datetime: '2025-05-01', quick: true },
+    { id: 'q2', type: 'General', datetime: '2025-05-02', quick: true },
+    { id: 'old', type: 'General', datetime: '2024-05-02', quick: true },
+    { id: 'done', type: 'General', datetime: '2025-05-03', quick: false });
+  let [f, ...rest] = run(input);
+  assert.deepEqual(rest, []);
+  assert.deepEqual([f.id, f.group, f.level, f.target],
+    ['quick-entries', 'evidence', 'note', { type: 'link', href: '/activity?year=2025', label: 'Open the Activity Log' }]);
+  assert.match(f.text, /^2 log entries in this report were saved as a quick photo entry and still need their details\./);
+  input.report.excludedLogIds = ['q1'];
+  assert.match(find(input, 'quick-entries').text, /^1 log entry in this report was saved as a quick photo entry and still needs its details\./);
+  input.report.excludedLogIds = ['q1', 'q2'];
+  assert.deepEqual(ids(input), ['excluded-entries']);
+});
+
 test('a practice with nothing to show gets no notes on top of its problem', async () => {
   const input = await clean();
   input.log = [{ id: 'h', type: 'Harvest', datetime: '2025-11-01' }];

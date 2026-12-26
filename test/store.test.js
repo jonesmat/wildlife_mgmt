@@ -249,6 +249,135 @@ test('targets posted in parallel get unique ids', async () => {
   assert.equal(new Set(targets.map((x) => x.id)).size, 10);
 });
 
+// ── Property image reference points and GPS readings ──
+
+const GEO_POINTS = [
+  { x: 0.1, y: 0.2, lat: 30.27, lon: -98.41, acc: 4.5, source: 'gps', at: '2026-01-02T03:04:05.000Z' },
+  { x: 0.9, y: 0.8, lat: 30.26, lon: -98.39 },
+  { x: 0.4, y: 0.7, lat: 30.262, lon: -98.402, acc: null, source: 'typed' }
+];
+const upload = async (b, more) =>
+  (await b.api('POST', '/api/property-images', { filename: 'map.png', dataUrl: 'data:image/png;base64,QUFB', ...more })).body;
+const image = async (b, id) => (await b.api('GET', '/api/property-images')).body.images.find((i) => i.id === id);
+
+test('reference points are stored on their image, tidied, and can be cleared', async () => {
+  const b = await createBrowser();
+  b.run(FROZEN_CLOCK);
+  const { id, geoCarried } = await upload(b);
+  assert.equal(geoCarried, 0);
+  const url = '/api/property-images/' + id + '/geo';
+  const points = [{ ...GEO_POINTS[0], junk: 1 }, GEO_POINTS[1], { ...GEO_POINTS[2], id: '1750000000000' }, { ...GEO_POINTS[2], id: '1750000000000' }];
+  const res = await b.api('PUT', url, { aspect: 1.6, points, junk: 1 });
+  assert.equal(res.ok, true);
+  assert.deepEqual((await image(b, id)).geo, res.body.geo);
+  const { geo } = res.body;
+  assert.deepEqual(Object.keys(geo), ['aspect', 'points']);
+  assert.equal(geo.points[2].id, '1750000000000', 'an id is kept');
+  assert.equal(new Set(geo.points.map((p) => p.id)).size, 4);
+  assert.ok(geo.points.every((p) => typeof p.id === 'string' && p.id));
+  assert.deepEqual(geo.points[0], { ...GEO_POINTS[0], id: geo.points[0].id });
+  const { id: pid, at, ...rest } = geo.points[1];
+  assert.deepEqual(rest, { ...GEO_POINTS[1], acc: null, source: 'typed' });
+  assert.ok(!isNaN(Date.parse(at)));
+
+  assert.deepEqual((await b.api('PUT', url, geo)).body.geo, geo, 'saving again changes nothing');
+  assert.deepEqual((await b.api('PUT', url, { points: [] })).body, { ok: true, geo: null });
+  assert.equal('geo' in (await image(b, id)), false);
+});
+
+test('invalid reference points are refused and change nothing', async (t) => {
+  const b = await createBrowser();
+  const { id } = await upload(b);
+  const good = { aspect: 1.6, points: GEO_POINTS };
+  assert.equal((await b.api('PUT', '/api/property-images/' + id + '/geo', good)).ok, true);
+  const before = await b.dump();
+  const cases = {
+    'no points': { points: undefined }, 'points is an object': { points: {} },
+    'nine points': { points: Array(9).fill(GEO_POINTS[0]) },
+    'no aspect': { aspect: undefined }, 'zero aspect': { aspect: 0 }, 'text aspect': { aspect: '1.6' }, 'null aspect': { aspect: null },
+    'a null point': { points: [GEO_POINTS[0], null] }
+  };
+  for (const [k, v] of [['x', -0.1], ['x', '0.5'], ['y', 1.1], ['y', null], ['lat', 90.1], ['lat', undefined], ['lon', -180.1], ['lon', '5'],
+    ['acc', -1], ['acc', '5'], ['source', 'map'], ['source', null]]) {
+    cases[k + ' = ' + v] = { points: [GEO_POINTS[1], { ...GEO_POINTS[0], [k]: v }] };
+  }
+  for (const [name, change] of Object.entries(cases)) {
+    await t.test(name, async () => {
+      const res = await b.api('PUT', '/api/property-images/' + id + '/geo', { ...good, ...change });
+      assert.equal(res.status, 400);
+      assert.equal(typeof res.body.error, 'string');
+      assert.deepEqual(await b.dump(), before);
+    });
+  }
+  assert.equal((await b.api('PUT', '/api/property-images/nope/geo', good)).status, 404);
+  assert.deepEqual(await b.dump(), before);
+  assert.equal((await b.api('PUT', '/api/property-images/' + id + '/geo', { ...good, points: Array(8).fill(GEO_POINTS[0]) })).ok, true);
+});
+
+test('replacing an image carries its reference points over, as GeoFit.carry does', async () => {
+  const { carry } = require('../public/geo.js');
+  for (const [m, kept] of [
+    [[1, 0, 0, 0, 1, 0], 3],
+    [[0.7, 0.05, 0.1, -0.04, 0.8, 0.123456], 3],
+    [[1.4, 0, 0, 0, 1, 0], 2],
+    [[1, 0, 0.1015, 0, 1, 0], 3],
+    [[1.4, 0, 0, 0, 1.6, 0], 0],
+    [[1, 0, 0], 0]
+  ]) {
+    const b = await createBrowser();
+    const { id } = await upload(b);
+    const { geo } = (await b.api('PUT', '/api/property-images/' + id + '/geo', { aspect: 1.6, points: GEO_POINTS })).body;
+    const next = await upload(b, { aspect: 1.2, realign: { fromId: id, m } });
+    const expected = carry(geo, m, 1.2);
+    assert.equal(next.geoCarried, kept, JSON.stringify(m));
+    assert.equal(expected ? expected.points.length : 0, kept);
+    assert.deepEqual((await image(b, next.id)).geo, expected || undefined);
+    assert.deepEqual((await image(b, id)).geo, geo, 'the old image keeps its own');
+    await b.api('POST', '/api/property-images/' + id + '/activate');
+    assert.deepEqual((await image(b, id)).geo, geo);
+  }
+});
+
+test('nothing is carried without an aspect, a realignment or a calibrated image', async () => {
+  const b = await createBrowser();
+  const m = [1, 0, 0, 0, 1, 0];
+  const plainImage = await upload(b);
+  const { id } = await upload(b);
+  await b.api('PUT', '/api/property-images/' + id + '/geo', { aspect: 1.6, points: GEO_POINTS });
+  for (const more of [
+    { realign: { fromId: id, m } }, { aspect: 0, realign: { fromId: id, m } }, { aspect: '1.6', realign: { fromId: id, m } },
+    { aspect: 1.6 }, { aspect: 1.6, realign: { fromId: plainImage.id, m } }, { aspect: 1.6, realign: { fromId: 'nope', m } }
+  ]) {
+    const next = await upload(b, more);
+    assert.equal(next.geoCarried, 0, JSON.stringify(more));
+    assert.equal('geo' in (await image(b, next.id)), false);
+  }
+});
+
+test('an entry keeps its GPS reading when created and changed', async () => {
+  const b = await createBrowser();
+  const gps = { lat: 30.2672, lon: -98.4, acc: 6, at: '2026-01-02T03:04:05.000Z' };
+  const entry = { type: 'Sighting', loc: { img: 'p', x: 0.5, y: 0.5 }, gps };
+  const { id } = (await b.api('POST', '/api/log', { ...entry, gps: { ...gps, junk: 1 } })).body;
+  const stored = async () => (await b.api('GET', '/api/log')).body.find((e) => e.id === id);
+  const put = (change) => b.api('PUT', '/api/log/' + id, { ...entry, ...change });
+  assert.deepEqual(await stored(), { ...entry, id });
+
+  await put({ notes: 'x' });
+  assert.deepEqual(await stored(), { ...entry, id, notes: 'x' });
+  await put({ gps: { lat: 1, lon: 2, acc: -1 } });
+  assert.deepEqual((await stored()).gps, { lat: 1, lon: 2, acc: null, at: null });
+
+  for (const junk of [null, 'x', 5, [], {}, { lat: 91, lon: 0 }, { lat: '30', lon: -98 }, { lat: 30 }]) {
+    await put({});
+    const res = await put({ gps: junk, loc: null });
+    assert.equal(res.ok, true);
+    assert.deepEqual(await stored(), { type: 'Sighting', loc: null, id }, JSON.stringify(junk));
+    const posted = (await b.api('POST', '/api/log', { type: 'General', gps: junk })).body;
+    assert.equal('gps' in posted, false);
+  }
+});
+
 // ── Persistent storage ──
 
 function fakeStorage(overrides) {
