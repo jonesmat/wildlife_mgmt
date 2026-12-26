@@ -9,6 +9,7 @@
 <script src="/theme.js"></script>
 <script src="/store.js"></script>
 <script src="/ui.js"></script>
+<script src="/practices.js"></script>
 <script src="/dialog.js"></script>
 <script src="/google-sync.js"></script>
 <script src="/spa.js"></script>
@@ -451,33 +452,6 @@
   }
 
   // ── Qualifying practices progress ring ──
-  var PRACTICES = [
-    'Habitat Control', 'Erosion Control', 'Predator Control',
-    'Census', 'Supplemental Water', 'Supplemental Food', 'Supplemental Shelter'
-  ];
-  var PRACTICE_LABELS = {
-    'Habitat Control': 'Habitat', 'Erosion Control': 'Erosion', 'Predator Control': 'Predator',
-    'Census': 'Census', 'Supplemental Water': 'Water', 'Supplemental Food': 'Food',
-    'Supplemental Shelter': 'Shelter'
-  };
-
-  // Keys of data.plan.qualifyingActivities → practice names
-  var PLAN_PRACTICE_KEYS = {
-    habitatControl: 'Habitat Control', erosionControl: 'Erosion Control',
-    predatorControl: 'Predator Control', censusCountsPopulation: 'Census',
-    supplementalWater: 'Supplemental Water', supplementalFood: 'Supplemental Food',
-    supplementalShelter: 'Supplemental Shelter'
-  };
-
-  // Practices the management plan commits to; [] when none are chosen or the
-  // data is missing or malformed
-  function planPracticeNames(data) {
-    var qa = (data && data.plan && data.plan.qualifyingActivities) || {};
-    return Object.keys(PLAN_PRACTICE_KEYS)
-      .filter(function(k) { return qa[k]; })
-      .map(function(k) { return PLAN_PRACTICE_KEYS[k]; });
-  }
-
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
 
   // Reports what is documented, never that the owner qualifies: the app can't
@@ -485,30 +459,12 @@
   function renderPracticeRing(entries, planPractices, now) {
     now = now || new Date();
     var year = String(now.getFullYear());
-    var stats = {};
-    PRACTICES.forEach(function(p) {
-      stats[p] = { count: 0, photos: 0, last: '', harvests: 0, purchases: 0 };
-    });
-    function hit(p, e) {
-      if (PRACTICES.indexOf(p) < 0) return;
-      var s = stats[p];
-      s.count++;
-      if (e.photos && e.photos.length) s.photos++;
-      if (e.type === 'Harvest') s.harvests++;
-      if (e.type === 'Purchase') s.purchases++;
-      if (e.datetime > s.last) s.last = e.datetime;
-    }
-    entries.forEach(function(e) {
-      if (!e || typeof e.datetime !== 'string' || !e.datetime.startsWith(year)) return;
-      hit(e.type, e);
-      if (e.type === 'Activity') hit(e['ac-category'], e); // legacy
-      if (e.type === 'Purchase') hit(e['pu-practice'], e);
-      if (e.type === 'Harvest') hit('Census', e); // harvest records are census data
-    });
+    var PRACTICES = Practices.PRACTICES;
+    var stats = Practices.practiceEvidence(entries, year);
 
     function inPlan(p) { return planPractices.indexOf(p) >= 0; }
     function isDone(p) { return stats[p].count > 0; }
-    function label(p) { return PRACTICE_LABELS[p]; }
+    function label(p) { return Practices.PRACTICE_SHORT[p]; }
     var planned = PRACTICES.filter(inPlan);
     var unplanned = PRACTICES.filter(function(p) { return !inPlan(p); });
     var hasPlan = planned.length > 0;
@@ -677,7 +633,8 @@
     var planData = await planRead;
     document.getElementById('tileLogSub').textContent =
       entries.length ? entries.length + ' entr' + (entries.length === 1 ? 'y' : 'ies') : 'Start logging';
-    renderPracticeRing(entries, planPracticeNames(planData));
+    var plan = planData && planData.plan;
+    renderPracticeRing(entries, Practices.planPracticeNames(plan && plan.qualifyingActivities));
     updateCensusTile(entries);
     var factsHtml = yearFactChips(entries);
     var scored = entries.filter(function(e) {

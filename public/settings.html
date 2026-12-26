@@ -655,8 +655,23 @@ Rules:
         it's gone for good — so back it up regularly with one of the options below.
       </div>
 
+      <!-- Whether the browser has promised not to evict the data. Filled in by
+           renderPersistence(); hidden until the state is known. -->
+      <div class="hint-block" id="persistRow" style="display:none">
+        <div role="status">
+          <strong id="persistText"></strong>
+          <div id="persistDetail"></div>
+        </div>
+        <div id="persistTips">
+          To be safe, <span id="persistSyncTip"><a href="#data" style="color:#1a6a1a" onclick="scrollToDataControl('dataSync'); return false">turn on Drive sync</a> or
+          </span><a href="#data" style="color:#1a6a1a" onclick="scrollToDataControl('dataBackup'); return false">export a backup</a> regularly.
+        </div>
+        <button class="btn btn-secondary" id="persistBtn" style="margin:8px 0 4px" onclick="askToKeepData()">Ask this browser to keep my data</button>
+        <div id="persistRefused" role="status"></div>
+      </div>
+
       <!-- 1. Primary action: back up. -->
-      <div class="sub-section" style="margin-top:20px">
+      <div class="sub-section" id="dataBackup" style="margin-top:20px">
         <div class="section-subtitle">Back up your data</div>
         <div class="hint">
           Saves everything — plan, reports, activity log, photos, property images, and routes —
@@ -684,7 +699,7 @@ Rules:
       </div>
 
       <!-- 3. Advanced/optional: automatic sync across devices. -->
-      <div class="sub-section" style="margin-top:26px">
+      <div class="sub-section" id="dataSync" style="margin-top:26px">
         <div class="section-subtitle">Sync across devices (optional)</div>
         <div class="hint">
           Keep a copy in <strong>your own Google Drive</strong> and sync it automatically between
@@ -1319,6 +1334,7 @@ function showPane(p) {
   // Remember the open pane in the URL so a refresh (or bookmark) returns to it
   if (location.hash !== '#' + p) history.replaceState(null, '', '#' + p);
   if (p === 'data' && typeof renderBackupStatus === 'function') renderBackupStatus();
+  if (p === 'data') renderPersistence();
   // On mobile the sidebar is a horizontally scrolling bar — keep the
   // highlighted item centered in it (no-op on desktop, where the list
   // doesn't overflow horizontally).
@@ -1656,6 +1672,61 @@ function renderBackupStatus() {
     el.style.color = '#777';
   }
 }
+
+// "Will this browser keep the data" row at the top of the Data pane. The state
+// comes from window.storagePersistence (store.js).
+async function renderPersistence() {
+  if (!window.storagePersistence) return;
+  var status = await storagePersistence.status();
+  var row = document.getElementById('persistRow');
+  if (!row) return; // the page was left meanwhile
+  var kept = status === 'persisted';
+  var synced = syncConnected();
+  var text, detail = '';
+  if (kept) {
+    text = 'This browser will keep your data.';
+    detail = 'A backup is still the only protection against a lost or broken device.';
+  } else {
+    text = status === 'unsupported'
+      ? 'This browser can\'t promise to keep site data. Keep a backup.'
+      : 'This browser may clear this site\'s data if it runs low on space or the site goes unused for a long time.';
+    if (synced) detail = 'Your data is also on Google Drive as of the last sync, so you could get it back from there.';
+  }
+  var calm = kept || synced;
+  row.style.borderColor = calm ? '' : '#d08a2a';
+  row.style.background = calm ? '' : '#fdf6ea';
+  document.getElementById('persistText').textContent = text;
+  document.getElementById('persistDetail').textContent = detail;
+  document.getElementById('persistTips').style.display = kept ? 'none' : '';
+  document.getElementById('persistSyncTip').style.display = synced ? 'none' : '';
+  document.getElementById('persistBtn').style.display = status === 'not-persisted' ? '' : 'none';
+  if (status !== 'not-persisted') document.getElementById('persistRefused').textContent = '';
+  row.style.display = '';
+}
+
+async function askToKeepData() {
+  var btn = document.getElementById('persistBtn');
+  var refused = document.getElementById('persistRefused');
+  btn.disabled = true;
+  refused.textContent = '';
+  var status = await storagePersistence.request();
+  btn.disabled = false;
+  if (status === 'not-persisted') {
+    refused.textContent = 'The browser didn\'t agree. It decides this itself, often after you\'ve used the site more, ' +
+      'bookmarked it or installed it to your home screen.';
+  }
+  renderPersistence();
+}
+
+function scrollToDataControl(id) {
+  document.getElementById(id).scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+// spaListen: removed again when this page is left (see spa.js). The fallback
+// covers a tab still running an older cached spa.js.
+(window.spaListen || function(t, type, fn) { t.addEventListener(type, fn); })(window, 'wm-storage-persistence', function() {
+  renderPersistence();
+});
 
 function extMime(name) {
   var ext = String(name).split('.').pop().toLowerCase();
@@ -2101,6 +2172,7 @@ async function deletePoi(id) {
 
 function renderGsyncPane() {
   if (typeof renderBackupStatus === 'function') renderBackupStatus();
+  renderPersistence();
   var configured = gsync.isConfigured();
   document.getElementById('gsyncSetup').style.display = configured ? 'none' : '';
   document.getElementById('gsyncMain').style.display = configured ? '' : 'none';

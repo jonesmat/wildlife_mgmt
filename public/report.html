@@ -8,6 +8,7 @@
 <script src="/theme.js"></script>
 <script src="/store.js"></script>
 <script src="/ui.js"></script>
+<script src="/practices.js"></script>
 <link rel="stylesheet" href="/form-shared.css">
 <script src="/google-sync.js"></script>
 <script src="/spa.js"></script>
@@ -261,7 +262,7 @@ function closeUpdateDialog() {
 
 async function updateFromLog() {
   var entries = await (await fetch('/api/log')).json();
-  entries = entries.filter(function(e) { return e.datetime && e.datetime.startsWith(year); });
+  entries = entries.filter(function(e) { return Practices.entryInYear(e, year); });
   if (!entries.length) { showUpdateDialog('No Activity Log entries for ' + year + '.', null); return; }
 
   var changes = [];
@@ -275,15 +276,12 @@ async function updateFromLog() {
     }
   }
 
-  var QUAL = {
-    'Habitat Control': ['qualifyingActivities.habitatControl', 'Part II: Habitat control'],
-    'Erosion Control': ['qualifyingActivities.erosionControl', 'Part II: Erosion control'],
-    'Predator Control': ['qualifyingActivities.predatorControl', 'Part II: Predator control'],
-    'Supplemental Water': ['qualifyingActivities.supplementalWater', 'Part II: Supplemental water'],
-    'Supplemental Food': ['qualifyingActivities.supplementalFood', 'Part II: Supplemental food'],
-    'Supplemental Shelter': ['qualifyingActivities.supplementalShelter', 'Part II: Supplemental shelter'],
-    'Census': ['qualifyingActivities.censusCountsPopulation', 'Part II: Census counts']
-  };
+  // Tick the Part II box of a practice, e.g. "Part II: Habitat control"
+  function checkPractice(p) {
+    var label = p === 'Census' ? 'Census counts' : p.charAt(0) + p.slice(1).toLowerCase();
+    check('qualifyingActivities.' + Practices.PRACTICE_PLAN_KEYS[p], 'Part II: ' + label);
+  }
+
   // Part IV paths use the same data-path strings as the rendered form (no prefix:
   // a report keeps Part IV at its top level, e.g. reportData.census.harvestData)
   var PC_SPECIES = {
@@ -371,22 +369,12 @@ async function updateFromLog() {
   }
 
   entries.forEach(function(e) {
-    // Promoted practice types (Habitat/Erosion/Supplemental*) check their Part II box,
-    // then map the method/type field onto the detailed Part VIII checkbox + comment.
-    // Predator Control and Census have their own branches below that add technique detail.
-    if (QUAL[e.type] && e.type !== 'Predator Control' && e.type !== 'Census') {
-      check(QUAL[e.type][0], QUAL[e.type][1]);
-      tallyPractice(e);
-    }
-    // Legacy un-split "Activity" entries (in case any reach here un-migrated)
-    if (e.type === 'Activity' && QUAL[e['ac-category']]) {
-      check(QUAL[e['ac-category']][0], QUAL[e['ac-category']][1]);
-    }
-    if (e.type === 'Purchase' && QUAL[e['pu-practice']]) {
-      check(QUAL[e['pu-practice']][0], QUAL[e['pu-practice']][1]);
-    }
+    // Part II: tick the box of each practice this entry is evidence for
+    Practices.entryPractices(e).forEach(checkPractice);
+    // Part IV: the detailed checkboxes and comments. Predator Control, Census and
+    // Harvest have their own branches below; tallyPractice covers the other types.
+    tallyPractice(e);
     if (e.type === 'Predator Control') {
-      check(QUAL['Predator Control'][0], QUAL['Predator Control'][1]);
       var sp = e['pc-species'];
       if (PC_SPECIES[sp]) check('predatorControl.' + PC_SPECIES[sp], 'Predator control: ' + sp);
       var m = e['pc-method'];
@@ -397,12 +385,10 @@ async function updateFromLog() {
       if (sp) pcTally[sp] = (pcTally[sp] || 0) + (parseInt(e['pc-count'], 10) || 1);
     }
     if (e.type === 'Census') {
-      check(QUAL['Census'][0], QUAL['Census'][1]);
       var ct = CE_TYPES[e['ce-surveyType']];
       if (ct) check('census.' + ct, 'Census technique: ' + e['ce-surveyType']);
     }
     if (e.type === 'Harvest') {
-      check(QUAL['Census'][0], QUAL['Census'][1]);
       check('census.harvestData', 'Census technique: harvest data');
       var hsp = e['hv-species'] || 'Unknown';
       hvTally[hsp] = (hvTally[hsp] || 0) + 1;

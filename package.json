@@ -7,7 +7,8 @@
     "start": "node server.js",
     "build": "node build-version.js && node build-static.js",
     "deploy": "npm run build && wrangler deploy",
-    "preview": "npm run build && wrangler dev"
+    "preview": "npm run build && wrangler dev",
+    "test": "node --test \"test/*.test.js\""
   },
   "dependencies": {
     "express": "^4.18.2",
@@ -15,6 +16,7 @@
   },
   "devDependencies": {
     "clean-css": "^5.3.3",
+    "fake-indexeddb": "^6.2.9",
     "html-minifier-terser": "^7.2.0",
     "terser": "^5.48.0",
     "wrangler": "^4.99.0"
