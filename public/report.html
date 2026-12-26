@@ -154,8 +154,8 @@ var checkPanel = CheckPanel.create({
     ['form', 'Will the form be rejected or look wrong?'],
     ['evidence', 'Is the evidence there?']
   ],
-  goLabel: id => id === 'qualifying' ? 'Go to Part II' :
-    id === 'logEntries' ? 'Go to log entries' : 'Go to Part IV',
+  // The fallback covers a tab opened before report-check.js had partLabel.
+  goLabel: id => 'Go to ' + (ReportCheck.partLabel ? ReportCheck.partLabel(id) : 'this part'),
   goTo: navTo,
   print: openPdf,
   missing: checkMissing,
@@ -220,7 +220,13 @@ async function init() {
   populateForm(reportData);
   setupAutoSave();
   setupScrollSpy();
-  Promise.all([loadLogEntries(), loadTargets()].map(p => p.catch(err => console.error(err)))).then(runCheck);
+  // A link to a section has to find its place again once the findings have pushed
+  // everything below them down. Looked up now, while this is still the page.
+  const linked = location.hash && document.getElementById(location.hash.slice(1));
+  Promise.all([loadLogEntries(), loadTargets()].map(p => p.catch(err => console.error(err)))).then(() => {
+    runCheck();
+    if (linked) linked.scrollIntoView();
+  });
 }
 
 async function loadTargets() {

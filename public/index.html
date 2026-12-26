@@ -18,6 +18,8 @@
 <script src="/practices.js"></script>
 <script src="/targets.js"></script>
 <script src="/dialog.js"></script>
+<script src="/plan-check.js"></script>
+<script src="/check-panel.js"></script>
 <script src="/google-sync.js"></script>
 <script src="/spa.js"></script>
 <style>
@@ -101,6 +103,10 @@
     text-decoration: none; border: none; transition: background 0.15s;
   }
   .btn-primary { background: #1a4a1a; color: white; }
+  .hint-block { /* as in form-shared.css; the "Before you print" dialog has one */
+    font-size: 0.82rem; color: #555; background: #f0f7f0; border-left: 3px solid #5a9a5a;
+    padding: 6px 10px; border-radius: 0 4px 4px 0; line-height: 1.5;
+  }
   .btn-primary:hover { background: #256325; }
   .btn-secondary { background: #e8f0e8; color: #1a4a1a; }
   .btn-secondary:hover { background: #d0e4d0; }
@@ -292,7 +298,7 @@
       <div class="t-sub" id="tileLogSub">&nbsp;</div>
     </div>
     <div class="tile" onclick="spaGo('/plan')">
-      <button class="t-action" title="Generate Plan PDF" onclick="event.stopPropagation();generatePDF('/plan-print')">🖨️</button>
+      <button class="t-action" title="Generate Plan PDF" onclick="event.stopPropagation();printPlan()">🖨️</button>
       <div class="t-icon">📋</div>
       <div class="t-title">Management Plan</div>
       <div class="t-sub" id="planUpdated">PWD 885</div>
@@ -463,8 +469,28 @@
       years.length ? years.length + ' report' + (years.length === 1 ? '' : 's') : 'PWD 888';
   }
 
-  function generatePDF(url) {
-    window.open(url, '_blank');
+  // ── Generate Plan PDF ──
+  // The plan is checked first, as on its own page. The window has to open in
+  // the click itself (popup blockers), so the check uses what loadTrophies()
+  // has already read, and without that the PDF just opens.
+  var checkData = null; // /api/data, once it has loaded
+  function openPlanPdf() { window.open('/plan-print', '_blank'); }
+  // null in a tab opened before these scripts had what is needed here
+  var planDialog = window.CheckPanel && CheckPanel.dialog && window.PlanCheck && PlanCheck.partLabel ?
+    CheckPanel.dialog({
+      scopeNote: PlanCheck.SCOPE_NOTE,
+      goLabel: function(id) { return 'Go to ' + PlanCheck.partLabel(id); },
+      goTo: function(id) { spaGo('/plan#' + id); },
+      print: openPlanPdf,
+      keyboard: true
+    }) : null;
+
+  function printPlan() {
+    if (!checkData || !planDialog) { openPlanPdf(); return; }
+    var findings = [];
+    try { findings = PlanCheck.check({ plan: checkData.plan, activities: checkData.activities }); }
+    catch (e) { console.error(e); } // a failed check must not stop the printing
+    planDialog.print(findings);
   }
 
   async function loadAssetsTile() {
@@ -785,6 +811,7 @@
     // A failed plan read leaves the ring on its no-plan fallback
     var planRead = fetch('/api/data').then(function(res) { return res.json(); })
       .catch(function() { return null; });
+    planRead.then(function(data) { checkData = data && data.plan ? data : null; }); // for printPlan()
     var targetsRead = readTargets();
     try { entries = await (await fetch('/api/log')).json(); }
     catch (e) { return; }

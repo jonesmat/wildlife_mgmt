@@ -3,9 +3,11 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
 const practices = require('../public/practices.js');
-const { check, SCOPE_NOTE } = require('../public/report-check.js');
-const { createBrowser, plain } = require('./harness');
+const { check, partLabel, SCOPE_NOTE } = require('../public/report-check.js');
+const { PUBLIC, createBrowser, plain } = require('./harness');
 
 const { PRACTICES, PRACTICE_PLAN_KEYS } = practices;
 const PART4 = {
@@ -312,6 +314,26 @@ test('findings come form first, then problems before notes, in rule and practice
     'no-photos:Census', 'census-harvest-only', 'excluded-entries'
   ]);
   for (const f of found) assert.ok(f.text && f.target.type && !/undefined|null|NaN/.test(f.text), f.id);
+});
+
+test('every section a finding points at is on the page and has a name for its button', async () => {
+  const page = fs.readFileSync(path.join(PUBLIC, 'report.html'), 'utf8') + (await app).form;
+  const onPage = [...page.matchAll(/<div class="section" id="([^"]+)"/g)].map((m) => m[1]);
+  // Every practice ticked with Part IV empty, then every entry excluded
+  const all = await blank();
+  tick(all.report.qualifyingActivities, ...PRACTICES);
+  const excluded = await clean();
+  excluded.report.excludedLogIds = excluded.log.map((e) => e.id);
+  const found = [all, excluded, await blank()].flatMap(run).filter((f) => f.target.type === 'section');
+  const names = {};
+  for (const f of found) {
+    assert.ok(onPage.includes(f.target.id), f.target.id);
+    names[f.target.id] = partLabel(f.target.id);
+  }
+  assert.deepEqual(names, {
+    habitat: 'Part IV', erosion: 'Part IV', predator: 'Part IV', census: 'Part IV', water: 'Part IV', food: 'Part IV',
+    shelter: 'Part IV', logEntries: 'log entries', qualifying: 'Part II'
+  });
 });
 
 // ── Yearly targets ──

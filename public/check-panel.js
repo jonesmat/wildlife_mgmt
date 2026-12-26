@@ -2,8 +2,9 @@
 // and the "Before you print" dialog. Attached as window.CheckPanel.
 //
 // The rules are not here: report-check.js and plan-check.js make the findings,
-// and each page passes them in. A page that uses this has #checkScope and
-// #checkBody in its panel and #checkCount in its sidebar.
+// and each page passes them in. create() is for the document's own page, which
+// has #checkScope and #checkBody in its panel and #checkCount in its sidebar;
+// dialog() is for any other page with a button that prints the document.
 (function() {
   // Exists once per realm: the id keeps the SPA router from swapping it out.
   var STYLE_ID = 'check-panel-style';
@@ -41,28 +42,15 @@
 
   function line(text) { return make('div', { 'class': 'check-line' }, text); }
 
-  // One page's panel. Call it from the page's own script, once per visit.
-  //   scopeNote  what the check can and can't tell, always on show
-  //   groups     [[finding group, its heading], …] in display order
-  //   goLabel    section id → the words on the button that goes there
-  //   goTo       section id → scrolls there
-  //   print      opens the PDF
-  //   missing    optional; returns a sentence for each thing the last group had
-  //              to do without
-  //   keyboard   true: Escape closes the dialog, and focus goes back to where it
-  //              was when the dialog opened
-  function create(config) {
-    // Taken now, so that a save still in flight when the page is left can't
-    // write this page's findings into the next page's panel.
-    var body = document.getElementById('checkBody');
-    var count = document.getElementById('checkCount');
+  // The dialog, and the finding rows it shares with the panel. config is as for
+  // create() below.
+  function makeDialog(config) {
     var dialog = null;  // the open dialog
     var opener = null;  // what had the focus before it opened
 
     if (!document.getElementById(STYLE_ID)) {
       document.head.appendChild(make('style', { id: STYLE_ID }, CSS));
     }
-    document.getElementById('checkScope').textContent = config.scopeNote;
     if (config.keyboard && window.spaListen) {
       spaListen(document, 'keydown', function(ev) {
         // Escape on a message shown over the dialog dismisses only the message
@@ -77,7 +65,7 @@
     }
 
     // One finding: its level in words, its text, and the one thing to do about it.
-    function row(f) {
+    function row(f, doc) {
       var el = make('div', { 'class': 'check-row' });
       var action;
       if (f.target.type === 'link') {
@@ -85,7 +73,7 @@
         action = make('a', { href: f.target.href }, f.target.label);
       } else {
         action = make('button', { type: 'button' }, config.goLabel(f.target.id));
-        action.onclick = function() { closeDialog(); config.goTo(f.target.id); };
+        action.onclick = function() { closeDialog(); config.goTo(f.target.id, doc); };
       }
       action.className = 'btn btn-secondary';
       el.append(
@@ -93,33 +81,6 @@
         make('span', { 'class': 'check-text' }, f.text),
         action);
       return el;
-    }
-
-    // Replace the panel's list with one sentence.
-    function message(text) {
-      body.replaceChildren(line(text));
-    }
-
-    // Show the findings in the panel and their number in the sidebar.
-    function show(findings) {
-      var problems = problemsIn(findings).length;
-      count.textContent = problems || '';
-      count.title = countLabel(problems);
-
-      // Leave an unchanged list alone, so an autosave doesn't replace a button
-      // just as it is being used.
-      var missing = missingLines();
-      var state = JSON.stringify([missing.map(function(el) { return el.textContent; }), findings]);
-      if (body.getAttribute('data-state') === state) return;
-      body.setAttribute('data-state', state);
-      body.textContent = '';
-      config.groups.forEach(function(group, i) {
-        var rows = findings.filter(function(f) { return f.group === group[0]; }).map(row);
-        if (i === config.groups.length - 1) rows = rows.concat(missing);
-        if (!rows.length) return;
-        body.append.apply(body, [make('div', { 'class': 'section-subtitle' }, group[1])].concat(rows));
-      });
-      if (!body.firstChild) message('Nothing found.');
     }
 
     function closeDialog() {
@@ -130,7 +91,7 @@
       opener = null;
     }
 
-    function openDialog(problems) {
+    function openDialog(problems, doc) {
       closeDialog();
       opener = document.activeElement;
       dialog = make('div', {
@@ -140,10 +101,10 @@
       dialog.onclick = function(ev) { if (ev.target === dialog) closeDialog(); };
       var box = make('div', { style: 'background:white;border-radius:10px;padding:24px 28px;width:560px;max-width:calc(100vw - 48px);max-height:80vh;overflow:auto;box-shadow:0 8px 32px rgba(0,0,0,0.25)' });
       var list = make('div', { id: 'checkDialogBody' });
-      list.append.apply(list, problems.map(row).concat(missingLines()));
+      list.append.apply(list, problems.map(function(f) { return row(f, doc); }).concat(missingLines()));
       var buttons = make('div', { style: 'display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:18px' });
       var anyway = make('button', { 'class': 'btn btn-secondary' }, 'Generate PDF anyway');
-      anyway.onclick = function() { closeDialog(); config.print(); };
+      anyway.onclick = function() { closeDialog(); config.print(doc); };
       var back = make('button', { 'class': 'btn btn-primary', id: 'checkDialogBack' }, 'Go back');
       back.onclick = closeDialog;
       buttons.append(anyway, back);
@@ -159,17 +120,74 @@
 
     // Open the PDF, or first the dialog when the findings hold a problem. Call
     // it straight from the click (no await), and the dialog's own button does
-    // the same, so popup blockers allow the window.
-    function print(findings) {
+    // the same, so popup blockers allow the window. A page that prints several
+    // documents says which one in `doc`; config.print and config.goTo get it back.
+    function print(findings, doc) {
       var problems = problemsIn(findings);
-      if (problems.length) openDialog(problems);
-      else config.print();
+      if (problems.length) openDialog(problems, doc);
+      else config.print(doc);
     }
 
-    return { show: show, message: message, print: print };
+    return { row: row, missingLines: missingLines, print: print };
   }
 
-  var api = { create: create, countLabel: countLabel, dialogTitle: dialogTitle };
+  // Just the dialog, for a page without the panel. Call it from the page's own
+  // script, once per visit. config is as for create(), without `groups`.
+  function dialog(config) {
+    return { print: makeDialog(config).print };
+  }
+
+  // One page's panel. Call it from the page's own script, once per visit.
+  //   scopeNote  what the check can and can't tell, always on show
+  //   groups     [[finding group, its heading], …] in display order
+  //   goLabel    section id → the words on the button that goes there
+  //   goTo       section id → goes there
+  //   print      opens the PDF
+  //   missing    optional; returns a sentence for each thing the last group had
+  //              to do without
+  //   keyboard   true: Escape closes the dialog, and focus goes back to where it
+  //              was when the dialog opened
+  function create(config) {
+    // Taken now, so that a save still in flight when the page is left can't
+    // write this page's findings into the next page's panel.
+    var body = document.getElementById('checkBody');
+    var count = document.getElementById('checkCount');
+    var shared = makeDialog(config);
+
+    document.getElementById('checkScope').textContent = config.scopeNote;
+
+    // Replace the panel's list with one sentence.
+    function message(text) {
+      body.replaceChildren(line(text));
+    }
+
+    // Show the findings in the panel and their number in the sidebar.
+    function show(findings) {
+      var problems = problemsIn(findings).length;
+      count.textContent = problems || '';
+      count.title = countLabel(problems);
+
+      // Leave an unchanged list alone, so an autosave doesn't replace a button
+      // just as it is being used.
+      var missing = shared.missingLines();
+      var state = JSON.stringify([missing.map(function(el) { return el.textContent; }), findings]);
+      if (body.getAttribute('data-state') === state) return;
+      body.setAttribute('data-state', state);
+      body.textContent = '';
+      config.groups.forEach(function(group, i) {
+        var rows = findings.filter(function(f) { return f.group === group[0]; })
+          .map(function(f) { return shared.row(f); });
+        if (i === config.groups.length - 1) rows = rows.concat(missing);
+        if (!rows.length) return;
+        body.append.apply(body, [make('div', { 'class': 'section-subtitle' }, group[1])].concat(rows));
+      });
+      if (!body.firstChild) message('Nothing found.');
+    }
+
+    return { show: show, message: message, print: shared.print };
+  }
+
+  var api = { create: create, dialog: dialog, countLabel: countLabel, dialogTitle: dialogTitle };
   if (typeof window !== 'undefined') window.CheckPanel = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
