@@ -764,6 +764,12 @@
       <span id="listCountLabel" style="font-size:0.82rem;color:#777"></span>
     </div>
 
+    <!-- Shown while the list is limited to one practice (see renderPracticeNote) -->
+    <div id="practiceNote" class="hint-block" role="status" style="display:none;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0 0 14px">
+      <span id="practiceNoteText" style="flex:1 1 240px"></span>
+      <button class="btn btn-secondary" onclick="clearFilter()">Show all entries</button>
+    </div>
+
     <!-- Log list -->
     <div id="logList">
       <div class="log-empty">Loading...</div>
@@ -809,6 +815,7 @@ var allEntries = [];
 var pendingPhotos = []; // { dataUrl, filename, uploaded } — uploaded means already on server (filename is server filename)
 var filterYear = '';
 var filterType = '';
+var filterPractice = ''; // one of Practices.PRACTICES, set only by a ?practice= link
 var searchTerm = '';
 var sortDir = 'desc';   // 'desc' = newest first
 var visibleCount = 25;  // pagination: how many entries are shown
@@ -829,7 +836,10 @@ var locModalImgId = null; // property image shown in the open picker
 // ── Init ──
 async function init() {
   buildBCPanel();
-  document.getElementById('filterYear').value = new Date().getFullYear();
+  // A link can choose the filters: /activity?year=2025&practice=Census
+  var linked = linkedFilter(location.search);
+  document.getElementById('filterYear').value = linked.year || new Date().getFullYear();
+  filterPractice = linked.practice;
   try {
     var pi = await (await fetch('/api/property-images')).json();
     propImages = pi.images || [];
@@ -953,6 +963,28 @@ async function init() {
 }
 
 // ── Filter ──
+// The year and practice asked for in the page address, each '' when missing
+// or not valid.
+function linkedFilter(search) {
+  var params = new URLSearchParams(search);
+  var year = params.get('year') || '';
+  var practice = params.get('practice') || '';
+  return {
+    year: /^\d{4}$/.test(year) ? year : '',
+    practice: Practices.PRACTICES.indexOf(practice) >= 0 ? practice : ''
+  };
+}
+
+// Take year and practice out of the address, so a reload or the Back button
+// doesn't bring a cleared filter back. Other parameters and the hash stay.
+function dropLinkedFilter() {
+  var url = new URL(location.href);
+  if (!url.searchParams.has('year') && !url.searchParams.has('practice')) return;
+  url.searchParams.delete('year');
+  url.searchParams.delete('practice');
+  history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+}
+
 function applyFilter() {
   filterYear = document.getElementById('filterYear').value;
   filterType = document.getElementById('filterType').value;
@@ -965,7 +997,9 @@ function clearFilter() {
   document.getElementById('filterSearch').value = '';
   filterYear = '';
   filterType = '';
+  filterPractice = '';
   searchTerm = '';
+  dropLinkedFilter();
   visibleCount = PAGE_SIZE;
   renderList();
 }
@@ -1055,17 +1089,44 @@ function monthLabel(m) {
 }
 
 // ── Render list ──
+// With a 4-digit year and a practice this lists the same entries that
+// Practices.practiceEvidence counts.
+function matchesFilters(e) {
+  if (filterYear && !(typeof e.datetime === 'string' && e.datetime.startsWith(filterYear))) return false;
+  if (filterType && e.type !== filterType) return false;
+  if (filterPractice && Practices.entryPractices(e).indexOf(filterPractice) < 0) return false;
+  return matchesSearch(e);
+}
+
+// The line above the list saying it is limited to one practice. With nothing
+// to list, the empty state says so instead.
+function renderPracticeNote(hasEntries) {
+  var show = !!filterPractice && hasEntries;
+  document.getElementById('practiceNote').style.display = show ? 'flex' : 'none';
+  document.getElementById('practiceNoteText').textContent = !show ? '' :
+    'Showing ' + (filterYear ? filterYear + ' ' : '') + 'entries that count toward ' +
+    Practices.PRACTICE_SHORT[filterPractice] + ' — purchases tagged with it' +
+    (filterPractice === 'Census' ? ' and harvest records' : '') + ' included.';
+}
+
+function emptyListHtml() {
+  if (!filterPractice) return '<div class="log-empty">No entries found.</div>';
+  var what = 'No ' + (filterYear ? filterYear + ' ' : '') + 'entries ';
+  var toward = 'count toward ' + Practices.PRACTICE_SHORT[filterPractice];
+  var msg = (filterType || searchTerm)
+    ? what + 'that ' + toward + ' match your other filters.'
+    : what + toward + '.';
+  return '<div class="log-empty">' + escHtml(msg) + '</div>' +
+    '<div style="text-align:center"><button class="btn btn-secondary" onclick="clearFilter()">Show all entries</button></div>';
+}
+
 function renderList() {
   // Re-sort every render so adds/edits always land in the right spot
   allEntries.sort(function(a, b) {
     var cmp = (b.datetime || '') < (a.datetime || '') ? -1 : 1;
     return sortDir === 'desc' ? cmp : -cmp;
   });
-  var entries = allEntries.filter(function(e) {
-    if (filterYear && !e.datetime.startsWith(filterYear)) return false;
-    if (filterType && e.type !== filterType) return false;
-    return matchesSearch(e);
-  });
+  var entries = allEntries.filter(matchesFilters);
 
   // Stats
   var statCounts = {};
@@ -1078,8 +1139,9 @@ function renderList() {
 
   var list = document.getElementById('logList');
   parkFormForRender();
+  renderPracticeNote(entries.length > 0);
   if (!entries.length) {
-    list.innerHTML = '<div class="log-empty">No entries found.</div>';
+    list.innerHTML = emptyListHtml();
     document.getElementById('listCountLabel').textContent = '';
     return;
   }
@@ -1091,7 +1153,7 @@ function renderList() {
   var html = '<div class="timeline">';
   var curMonth = '';
   shown.forEach(function(e) {
-    var m = (e.datetime || '').slice(0, 7);
+    var m = String(e.datetime || '').slice(0, 7);
     if (m !== curMonth) {
       curMonth = m;
       html += '<div class="tl-month"><span class="tl-month-label">' + escHtml(monthLabel(m)) + '</span></div>';

@@ -209,6 +209,10 @@ app.get('/reports', (req, res) => {
   res.sendFile(path.join(STATIC_DIR,'reports.html'));
 });
 
+app.get('/history', (req, res) => {
+  res.sendFile(path.join(STATIC_DIR,'history.html'));
+});
+
 app.get('/settings', (req, res) => {
   res.sendFile(path.join(STATIC_DIR,'settings.html'));
 });

@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Practice History</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<script src="/theme.js"></script>
+<script src="/store.js"></script>
+<script src="/ui.js"></script>
+<script src="/practices.js"></script>
+<script src="/targets.js"></script>
+<script src="/practice-history.js"></script>
+<link rel="stylesheet" href="/form-shared.css">
+<!-- Must stay above spa.js, without an id: that is what makes the router remove
+     it when this page is left, so the landscape @page rule can't reach the
+     next page. -->
+<style>
+.hist-main { flex: 1; min-width: 0; padding: 24px; max-width: 1560px; }
+.hist-main [hidden] { display: none !important; }
+.hist-main a { color: #1a4a1a; }
+.hist-print { display: none; }
+.hist-sr {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}
+.hist-intro { max-width: 860px; margin: 0 0 16px; }
+.hist-message { font-size: 0.9rem; color: #555; margin-bottom: 14px; line-height: 1.5; }
+.hist-message .btn { margin-top: 10px; }
+
+.hist-paging { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 10px; }
+.hist-range { font-weight: 700; color: #1a4a1a; }
+.hist-paging .btn { padding: 7px 14px; font-size: 0.82rem; }
+
+/* The table scrolls inside this box, never the page */
+.hist-scroll {
+  position: relative; overflow-x: auto; max-width: 100%; width: fit-content;
+  background: white; border: 1px solid #ccc; border-radius: 6px;
+}
+.hist-table { border-collapse: separate; border-spacing: 0; font-size: 0.78rem; line-height: 1.35; }
+.hist-table th, .hist-table td {
+  border-right: 1px solid #ddd; border-bottom: 1px solid #ddd;
+  text-align: left; vertical-align: top;
+}
+.hist-table tr > :last-child { border-right: none; }
+.hist-table tbody:last-child tr:last-child > * { border-bottom: none; }
+.hist-table thead th { background: #e8f0e8; color: #1a4a1a; font-size: 0.86rem; padding: 7px 9px; }
+.hist-table thead th.hist-year { min-width: 124px; }
+.hist-table tbody th {
+  position: sticky; left: 0; z-index: 1; min-width: 104px; max-width: 124px;
+  background: #f7faf5; color: #1a4a1a; padding: 7px 9px;
+}
+.hist-table thead th:first-child { position: sticky; left: 0; z-index: 2; }
+.hist-note { font-weight: 400; color: #555; font-size: 0.72rem; }
+.hist-tag {
+  display: inline-block; font-size: 0.66rem; font-weight: 600; color: #1a4a1a;
+  border: 1px solid #8fae8f; border-radius: 8px; padding: 0 6px; white-space: nowrap;
+}
+.hist-cell { display: block; padding: 7px 9px; }
+a.hist-cell { color: #222; text-decoration: none; }
+a.hist-cell:hover { background: #f0f7f0; text-decoration: underline; }
+a.hist-cell:focus-visible, .hist-scroll:focus-visible { outline: 2px solid #1a4a1a; outline-offset: -2px; }
+.hist-cell span { display: block; }
+.hist-cell .hist-sr { display: inline; }
+.hist-state { font-weight: 700; }
+.hist-strong { font-weight: 700; color: #8b1a1a; }
+.hist-reported .hist-state { color: #1a4a1a; }
+.hist-reported-no-entries .hist-state { color: #8b1a1a; }
+.hist-logged-not-reported .hist-state { color: #7a4d12; }
+.hist-demoted .hist-state { font-weight: 400; }
+.hist-none { color: #666; }
+.hist-totals tr:first-child > * { border-top: 2px solid #1a4a1a; }
+.hist-totals td { padding: 7px 9px; }
+
+.hist-ring { font-size: 0.86rem; margin-top: 12px; }
+.hist-foot { font-size: 0.78rem; color: #555; line-height: 1.5; margin: 10px 0 0 18px; max-width: 860px; }
+
+@media (max-width: 720px) {
+  .hist-main { padding: 16px 12px; }
+  .hist-table thead th.hist-year { min-width: 112px; }
+  .hist-table tbody th { min-width: 84px; max-width: 92px; }
+}
+
+/* One landscape Letter page holds ten years. Inside the margins that is
+   10.2in x 7.7in (734pt x 554pt): 54pt for the practice names leaves 68pt a
+   year. The size budget, with every cell at its longest:
+     heading and intro 58pt, year row 12pt, seven practices at 45pt = 315pt,
+     summary rows 59pt, ring line and footnotes 53pt: about 500pt. */
+@page { size: letter landscape; margin: 0.4in; }
+@media print {
+  body { background: white; color: #000; }
+  .hist-noprint, .hist-scroll .hist-noprint { display: none !important; }
+  .hist-print { display: block; }
+  span.hist-print { display: inline; }
+  .layout { display: block; min-height: 0; }
+  .hist-main { padding: 0; max-width: none; color: #000; font-size: 7pt; line-height: 1.15; }
+  .hist-main a { color: #000; text-decoration: none; }
+  .hist-heading h1 { font-size: 12pt; margin-bottom: 2pt; }
+  .hist-heading p { font-size: 7.5pt; margin-bottom: 2pt; overflow-wrap: anywhere; }
+  .hist-intro {
+    font-size: 6.5pt; line-height: 1.15; color: #000; background: none; border: none;
+    padding: 0; margin: 0 0 4pt; max-width: none;
+  }
+  .hist-message { font-size: 7.5pt; color: #000; margin-bottom: 4pt; }
+  .hist-scroll { overflow: visible; width: auto; border: 0.75pt solid #000; border-radius: 0; }
+  .hist-table { width: 100%; table-layout: fixed; font-size: 6pt; line-height: 1.1; }
+  .hist-table th, .hist-table td { border-color: #777; border-width: 0.5pt; overflow-wrap: break-word; }
+  .hist-table thead th, .hist-table tbody th, .hist-totals td {
+    position: static; min-width: 0; max-width: none; padding: 1.5pt; background: none; color: #000;
+  }
+  .hist-table thead th.hist-year { min-width: 0; }
+  .hist-table thead th { font-size: 7.5pt; }
+  .hist-table thead th:first-child { width: 54pt; }
+  .hist-table tbody th { font-size: 7pt; }
+  .hist-totals th { font-size: 6.5pt; }
+  .hist-table tr { break-inside: avoid; }
+  .hist-totals tr:first-child > * { border-top: 1pt solid #000; }
+  .hist-cell { padding: 1.5pt; }
+  .hist-table .hist-cell, .hist-table .hist-cell span { color: #000; }
+  .hist-state, .hist-strong { font-size: 6.5pt; }
+  .hist-note { font-size: 6pt; color: #000; }
+  .hist-tag { font-size: 5.5pt; font-weight: 400; color: #000; border: none; padding: 0; }
+  .hist-ring { font-size: 7pt; margin-top: 4pt; }
+  .hist-foot { font-size: 6.5pt; line-height: 1.15; color: #000; margin: 3pt 0 0 9pt; max-width: none; }
+}
+</style>
+<script src="/google-sync.js"></script>
+<script src="/spa.js"></script>
+<link rel="stylesheet" href="/mobile.css">
+</head>
+<body>
+<header class="hist-noprint">
+  <h1>📜 Practice History</h1>
+  <div class="header-actions">
+    <button class="btn btn-white" id="histPrint" onclick="window.print()" disabled>🖨️ Print</button>
+    <a href="/" class="btn btn-white">Home</a>
+  </div>
+</header>
+
+<div class="layout">
+  <main class="hist-main">
+    <div class="hist-print hist-heading" id="histHeading"></div>
+    <div class="hint-block hist-intro">
+      Year by year, this page shows which practices your records document: what each year's annual
+      report claimed, and what your Activity Log holds behind it. It counts entries — it can't tell
+      whether a practice met the level that your plan and TPWD's regional guidelines call for, and
+      it doesn't say that the land qualified.
+      <span class="hist-noprint">Select a cell to open its entries.</span>
+    </div>
+
+    <div class="hist-message" id="histMessage" role="status">Loading...</div>
+
+    <div id="histBody" hidden>
+      <div class="hist-paging hist-noprint">
+        <button class="btn btn-secondary" id="histEarlier" onclick="histPage('earlier')" hidden>← Earlier years</button>
+        <span class="hist-range" id="histRange" role="status"></span>
+        <button class="btn btn-secondary" id="histLater" onclick="histPage('later')" hidden>Later years →</button>
+      </div>
+      <div class="hist-scroll" id="histScroll" role="region" aria-label="Practices by year" tabindex="0"></div>
+      <p class="hist-ring" id="histRing" hidden></p>
+      <ul class="hist-foot" id="histFoot"></ul>
+    </div>
+  </main>
+</div>
+
+<script>
+var histData = null;   // the last good GET /api/data
+var histRange = null;  // PracticeHistory.yearRange() for the years on screen
+
+function histCount(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+
+// "2017–2026", or "2026" for a single year
+function histSpan(years) {
+  var first = years[0], last = years[years.length - 1];
+  return first === last ? String(last) : first + '–' + last;
+}
+
+// ── Cells ──
+var HIST_STATES = {
+  'reported': '✓ In report',
+  'reported-no-entries': '⚠ In report, no entries',
+  'logged-not-reported': 'Logged, not in report',
+  'logged': 'Logged'
+};
+
+function histTargetsText(t) {
+  if (!t) return '';
+  if (t.met === t.total) return t.total === 1 ? 'target met' : 'targets met';
+  return t.met + ' of ' + histCount(t.total, 'target', 'targets') + ' met';
+}
+
+function histPhotosText(cell) {
+  return cell.photos ? cell.photos + ' with photos' : 'no photos';
+}
+
+function histExcludedText(cell) {
+  if (cell.allExcluded) return 'all left out of the report';
+  return cell.excluded ? cell.excluded + ' left out of the report' : '';
+}
+
+// The cell as a sentence, for its accessible name and tooltip.
+function histCellSentence(practice, cell) {
+  var parts = [{
+    'reported': 'in the report',
+    'reported-no-entries': 'in the report, no entries',
+    'logged-not-reported': 'logged, not in the report',
+    'logged': 'logged, no report for that year yet',
+    'none': cell.hasReport ? 'nothing logged, not in the report' : 'nothing logged, no report'
+  }[cell.state]];
+  if (cell.entries) parts.push(histCount(cell.entries, 'entry', 'entries'), histPhotosText(cell));
+  parts.push(histExcludedText(cell), histTargetsText(cell.targets));
+  var sentence = practice + ', ' + cell.year + ': ' + parts.filter(Boolean).join(', ') + '.';
+  if (cell.state === 'none') return sentence;
+  return sentence + (cell.entries ? (cell.entries === 1 ? ' Open this entry.' : ' Open these entries.')
+    : ' Open the Activity Log for this practice and year.');
+}
+
+function histCellHtml(practice, cell) {
+  var sentence = histCellSentence(practice, cell);
+  var targets = histTargetsText(cell.targets);
+  var targetsHtml = targets ? '<span>' + escHtml(targets) + '</span>' : '';
+  if (cell.state === 'none') {
+    return '<td><div class="hist-cell hist-none"><span aria-hidden="true">—</span>' +
+      '<span class="hist-sr hist-noprint">' + escHtml(sentence) + '</span>' +
+      (targets ? '<span aria-hidden="true">' + escHtml(targets) + '</span>' : '') + '</div></td>';
+  }
+  var excluded = histExcludedText(cell);
+  return '<td><a class="hist-cell hist-' + escAttr(cell.state) + (cell.allExcluded ? ' hist-demoted' : '') +
+      '" href="' + escAttr(cell.href) + '" title="' + escAttr(sentence) + '" aria-label="' + escAttr(sentence) + '">' +
+    '<span class="hist-state">' + escHtml(HIST_STATES[cell.state]) + '</span>' +
+    (cell.entries ? '<span>' + escHtml(histCount(cell.entries, 'entry', 'entries') + ' · ' + histPhotosText(cell)) + '</span>' : '') +
+    (excluded ? '<span' + (cell.allExcluded ? ' class="hist-strong">⚠ ' : '>') + escHtml(excluded) + '</span>' : '') +
+    targetsHtml + '</a></td>';
+}
+
+function histRowHtml(row) {
+  return '<tr><th scope="row" title="' + escAttr(row.practice) + '">' + escHtml(row.short) +
+    (row.inPlan ? ' <span class="hist-tag">in your plan</span>' : '') + '</th>' +
+    row.cells.map(function(c) { return histCellHtml(row.practice, c); }).join('') + '</tr>';
+}
+
+// ── Summary rows ──
+function histLoggedHtml(t) {
+  return '<td>' + (t.logged < 3 ? '⚠ ' + escHtml(t.logged) + ' · fewer than 3' : escHtml(t.logged)) + '</td>';
+}
+
+function histReportedHtml(t) {
+  return '<td>' + (t.reported === null ? '—' : escHtml(t.reported)) + '</td>';
+}
+
+function histReportHtml(report, currentYear) {
+  if (report.exists) {
+    var edited = fmtDate(report.updatedAt);
+    return '<td><a class="hist-noprint" href="' + escAttr(report.href) + '" aria-label="' +
+      escAttr('Open report for ' + report.year) + '">Open report</a><span class="hist-print">Report saved</span>' +
+      (edited ? ' <span class="hist-note">last edited ' + escHtml(edited) + '</span>' : '') + '</td>';
+  }
+  // The Annual Reports page creates reports for 2000 and later
+  var canCreate = report.year < currentYear && report.year >= 2000;
+  return '<td>' + (canCreate
+    ? '<a href="/reports" aria-label="' + escAttr('No report for ' + report.year + '. Create one on the Annual Reports page.') + '">No report</a>'
+    : 'No report') + '</td>';
+}
+
+function histTableHtml(table) {
+  function row(label, cells) { return '<tr><th scope="row">' + label + '</th>' + cells.join('') + '</tr>'; }
+  return '<table class="hist-table">' +
+    '<caption><span class="hist-sr hist-noprint">Each practice by year, ' + escHtml(histSpan(table.years)) +
+      ': whether it is in the annual report, and the Activity Log entries behind it</span></caption>' +
+    '<thead><tr><th scope="col">Practice</th>' + table.years.map(function(y) {
+      return '<th scope="col" class="hist-year">' + escHtml(y) +
+        (y === table.currentYear ? ' <span class="hist-note">so far</span>' : '') + '</th>';
+    }).join('') + '</tr></thead>' +
+    '<tbody>' + table.rows.map(histRowHtml).join('') + '</tbody>' +
+    '<tbody class="hist-totals">' +
+      row('Practices with entries', table.totals.map(histLoggedHtml)) +
+      row('Practices in the report', table.totals.map(histReportedHtml)) +
+      row('Annual report', table.reports.map(function(r) { return histReportHtml(r, table.currentYear); })) +
+    '</tbody></table>';
+}
+
+// ── Around the table ──
+// Worded like the home page's headline. The ring tracks all seven practices
+// when the plan names none, which the rows' inPlan marks tell apart.
+function histRingText(table) {
+  var ring = table.ring;
+  if (!ring) return '';
+  var hasPlan = table.rows.some(function(r) { return r.inPlan; });
+  var what = hasPlan ? histCount(ring.tracked, 'plan practice', 'plan practices')
+    : histCount(ring.tracked, 'practice', 'practices');
+  return ring.done + ' of ' + what + (ring.usesTargets ? ' complete' : ' documented') + ' in ' + ring.year;
+}
+
+function histFootnotes(table) {
+  var notes = [
+    'Entries are the Activity Log entries that count toward a practice, including purchases tagged with it and, for Census, harvest records.',
+    '“In report” means the practice is ticked in that year’s annual report as it is saved in this app today.',
+    'At least 3 practices are needed each year.'
+  ];
+  var hasTargets = table.rows.some(function(r) { return r.cells.some(function(c) { return c.targets; }); });
+  if (hasTargets) notes.push('Target results use your targets as they are set today, for past years too.');
+  if (table.years.indexOf(table.currentYear) >= 0) {
+    notes.push(table.currentYear + ' is still in progress, so its column can change.');
+  }
+  return notes;
+}
+
+// The printed heading. The plan can come from an imported backup, so only
+// text and numbers are used, and whatever is blank is left out.
+function histHeadingHtml(plan, years, now) {
+  var owner = (plan && plan.owner) || {};
+  function text(v) { return typeof v === 'string' || typeof v === 'number' ? String(v).trim() : ''; }
+  var counties = [text(owner.majorityCounty), text(owner.additionalCounties)].filter(Boolean).join(', ');
+  var identity = [
+    ['Owner', text(owner.name)], ['Tract', text(owner.tractName)],
+    ['County', counties], ['Account number', text(owner.accountNumber)]
+  ].filter(function(f) { return f[1]; }).map(function(f) {
+    return '<strong>' + f[0] + ':</strong> ' + escHtml(f[1]);
+  });
+  return '<h1>Wildlife Management Practice History, ' + escHtml(histSpan(years)) + '</h1>' +
+    (identity.length ? '<p>' + identity.join(' &nbsp;·&nbsp; ') + '</p>' : '') +
+    '<p>Printed ' + escHtml(fmtDate(now)) + '</p>';
+}
+
+// ── Page ──
+function histRender(end) {
+  var data = histData, now = new Date();
+  histRange = PracticeHistory.yearRange({ log: data.log, reports: data.reports, now: now, end: end });
+  var table = PracticeHistory.build({
+    log: data.log, reports: data.reports, reportsMeta: data.reportsMeta,
+    plan: data.plan, targets: data.targets, years: histRange.years, now: now
+  });
+
+  var scroll = document.getElementById('histScroll');
+  scroll.innerHTML = histTableHtml(table);
+  document.getElementById('histRange').textContent = histSpan(table.years);
+  document.getElementById('histEarlier').hidden = !histRange.hasEarlier;
+  document.getElementById('histLater').hidden = !histRange.hasLater;
+  var ring = histRingText(table);
+  // The pointer to the home page means nothing on paper, so it stays on screen
+  var ringEl = document.getElementById('histRing');
+  ringEl.textContent = ring ? ring + '.' : '';
+  if (ring) {
+    var same = document.createElement('span');
+    same.className = 'hist-noprint';
+    same.textContent = ' The same count as the home page.';
+    ringEl.appendChild(same);
+  }
+  ringEl.hidden = !ring;
+  document.getElementById('histFoot').innerHTML = histFootnotes(table).map(function(n) {
+    return '<li>' + escHtml(n) + '</li>';
+  }).join('');
+  document.getElementById('histHeading').innerHTML = histHeadingHtml(data.plan, table.years, now);
+
+  // Without entries or reports the range is the current year alone
+  var empty = table.years.length === 1 && !histRange.hasEarlier && !histRange.hasLater &&
+    !table.totals[0].logged && !table.reports[0].exists;
+  var message = document.getElementById('histMessage');
+  message.innerHTML = empty ? 'Nothing is recorded toward the seven practices yet. ' +
+    'Log your first entry in the <a href="/activity">Activity Log</a>, and each year will build up here.' : '';
+  message.hidden = !empty;
+  document.getElementById('histBody').hidden = false;
+  document.getElementById('histPrint').disabled = false;
+  scroll.scrollLeft = scroll.scrollWidth; // the latest year first, where not all fit
+}
+
+function histPage(direction) {
+  var end = direction === 'earlier' ? histRange.earlierEnd : histRange.laterEnd;
+  if (end === null) return;
+  histRender(end);
+  // Keep the view for a reload; the latest years need no parameter
+  var url = new URL(location.href);
+  if (histRange.hasLater) url.searchParams.set('to', end);
+  else url.searchParams.delete('to');
+  history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+  // A button that just went away would drop the keyboard focus
+  var button = document.getElementById(direction === 'earlier' ? 'histEarlier' : 'histLater');
+  if (button.hidden) document.getElementById('histScroll').focus();
+}
+
+function histShowError(err) {
+  document.getElementById('histBody').hidden = true;
+  document.getElementById('histHeading').innerHTML = '';
+  document.getElementById('histPrint').disabled = true;
+  var message = document.getElementById('histMessage');
+  message.innerHTML = '<div>Your records could not be loaded, so there is no history to show.' +
+    (err && err.message ? ' ' + escHtml(err.message) : '') + '</div>' +
+    '<button class="btn btn-primary" onclick="histLoad()">Try again</button>';
+  message.hidden = false;
+}
+
+async function histLoad() {
+  var message = document.getElementById('histMessage');
+  message.textContent = 'Loading...';
+  message.hidden = false;
+  try {
+    var data = await apiSend('GET', '/api/data');
+    if (!message.isConnected) return; // the page was left meanwhile
+    if (!data || typeof data !== 'object') throw new Error('The stored data could not be read.');
+    histData = data;
+    histRender(new URLSearchParams(location.search).get('to'));
+  } catch (err) {
+    if (message.isConnected) histShowError(err);
+  }
+}
+
+// A tab left open overnight still prints today's date.
+// spaListen: removed again when this page is left (see spa.js). The fallback
+// covers a tab opened before spa.js had it.
+(window.spaListen || function(t, type, fn) { t.addEventListener(type, fn); })(window, 'beforeprint', function() {
+  if (!histData || !histRange || document.getElementById('histBody').hidden) return;
+  document.getElementById('histHeading').innerHTML = histHeadingHtml(histData.plan, histRange.years, new Date());
+});
+
+histLoad();
+</script>
+<script src="/help.js"></script>
+</body>
+</html>

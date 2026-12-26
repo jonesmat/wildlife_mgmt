@@ -218,6 +218,52 @@ test('practice status', () => {
   assert.deepEqual(status([counts], log, 2026), { total: 1, met: 0, state: 'not-started' });
 });
 
+test('year summary: the plan\'s practices are tracked, or all seven without one', () => {
+  const log = [census('2025-01-01'), habitat('2025-02-01'), habitat('2025-03-01'), census('2024-01-01')];
+  const s = T.yearSummary([], log, 2025, ['Supplemental Water', 'Fishing', 'Census']);
+  assert.deepEqual(s.tracked, ['Census', 'Supplemental Water'], 'in the usual order, known names only');
+  assert.deepEqual([s.done, s.usesTargets], [1, false], 'work outside the plan is not counted');
+  assert.deepEqual(Object.keys(s.practices), PRACTICES);
+  assert.deepEqual(s.practices['Habitat Control'], { entries: 2, status: null, complete: true });
+  assert.deepEqual(s.practices['Supplemental Water'], { entries: 0, status: null, complete: false });
+  for (const plan of [undefined, null, [], ['Fishing']]) {
+    const all = T.yearSummary([], log, '2025', plan);
+    assert.deepEqual([all.tracked, all.done], [PRACTICES, 2]);
+  }
+});
+
+test('year summary: a tracked practice with targets is complete only when all are met', () => {
+  const log = [census('2025-01-01'), habitat('2025-02-01')];
+  const summary = (targets, plan = ['Census']) => T.yearSummary(targets, log, 2025, plan, '2025-06-01');
+  const met = target({ amount: 1 });
+  assert.deepEqual(summary([met]).practices.Census,
+    { entries: 1, status: { total: 1, met: 1, state: 'met' }, complete: true });
+  const some = summary([met, target({ id: 't2' })]);
+  assert.deepEqual(some.practices.Census, { entries: 1, status: { total: 2, met: 1, state: 'started' }, complete: false });
+  assert.deepEqual([some.done, some.usesTargets], [0, true]);
+  const water = summary([target({ practice: 'Supplemental Water' })], []);
+  assert.equal(water.practices['Supplemental Water'].status.state, 'not-started');
+  assert.deepEqual([water.done, water.usesTargets], [2, true]);
+});
+
+test('year summary: targets for later years or untracked practices take no part', () => {
+  const log = [census('2025-01-01'), habitat('2025-02-01')];
+  const s = T.yearSummary([target({ since: 2026 }), target({ practice: 'Habitat Control' })], log, 2025, ['Census']);
+  assert.deepEqual([s.done, s.usesTargets], [1, false]);
+  assert.deepEqual(s.practices['Habitat Control'], { entries: 1, status: null, complete: true });
+});
+
+test('year summary tolerates a failed targets read and malformed input', () => {
+  const log = [census('2025-01-01')];
+  for (const targets of [null, undefined, 'x', {}, [null, 5, {}]]) {
+    const s = T.yearSummary(targets, log, 2025, ['Census']);
+    assert.deepEqual([s.done, s.usesTargets, s.practices.Census.status], [1, false, null]);
+  }
+  for (const bad of [undefined, null, 'x', {}, [null, {}, { type: 'Census', datetime: 5 }]]) {
+    assert.equal(T.yearSummary([target()], bad, 2025, 'Census').done, 0);
+  }
+});
+
 test('the calendar lists unmet targets whose window has not closed, by start', () => {
   const targets = [
     target({ id: 'later', windowStart: '11-01', windowEnd: '11-30' }),

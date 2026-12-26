@@ -321,6 +321,11 @@
       <div class="t-title">Census Trends</div>
       <div class="t-sub">Counts &amp; moon phases</div>
     </div>
+    <a class="tile" href="/history" style="color:inherit;text-decoration:none">
+      <div class="t-icon">📜</div>
+      <div class="t-title">Practice History</div>
+      <div class="t-sub">Every year at a glance</div>
+    </a>
   </div>
 
   <!-- Celebrations: year facts + remarkable bucks (collapsed by default) -->
@@ -471,34 +476,32 @@
   // Reports what is documented, never that the owner qualifies: the app can't
   // judge whether a practice met the level the plan and TPWD guidelines call for.
   // `targets` is the owner's list of yearly targets, or null when it couldn't be
-  // read. A practice with targets is complete once all of them are met; one
-  // without is complete once something is logged.
+  // read. Which practices are tracked and complete is Targets.yearSummary()'s
+  // decision, shared with the compliance history.
   function renderPracticeRing(entries, planPractices, targets, now) {
     now = now || new Date();
     var year = String(now.getFullYear());
     var PRACTICES = Practices.PRACTICES;
     var stats = Practices.practiceEvidence(entries, year);
+    var summary = Targets.yearSummary(targets, entries, year, planPractices, now);
 
     function inPlan(p) { return planPractices.indexOf(p) >= 0; }
     function label(p) { return Practices.PRACTICE_SHORT[p]; }
     var planned = PRACTICES.filter(inPlan);
     var unplanned = PRACTICES.filter(function(p) { return !inPlan(p); });
     var hasPlan = planned.length > 0;
-    var tracked = hasPlan ? planned : PRACTICES;
+    var tracked = summary.tracked;
 
     // This year's targets for the tracked practices, in the order they list
     var rows = practiceTargetRows(tracked, targets, entries, year, now);
-    var hasTargets = rows.length > 0;
+    var hasTargets = summary.usesTargets;
     var unmet = rows.filter(function(r) { return !r.progress.met; });
-    var status = {};               // practice → Targets.practiceStatus(), only for those with targets
-    rows.forEach(function(r) {
-      var p = r.target.practice;
-      if (!status[p]) status[p] = Targets.practiceStatus(targets, entries, year, p, now);
-    });
-    function isDone(p) { return status[p] ? status[p].state === 'met' : stats[p].count > 0; }
+    var status = {};               // practice → Targets.practiceStatus(), or null for those without targets
+    PRACTICES.forEach(function(p) { status[p] = summary.practices[p].status; });
+    function isDone(p) { return summary.practices[p].complete; }
 
     var missing = tracked.filter(function(p) { return !isDone(p); });
-    var n = tracked.length - missing.length;
+    var n = summary.done;
     var total = tracked.length;
     // Green only when nothing tracked is missing AND at least three practices are
     // covered — a plan naming one or two can't carry the valuation on its own.
