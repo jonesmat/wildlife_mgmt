@@ -23,6 +23,9 @@
   var SHORT_IMAGE_SPAN = 0.15;    // enough to work with, but errors grow
   var POINT_OFF_M = 15;
   var MIN_AGREEMENT = 0.1;        // 1 = the points match perfectly, 0 = not at all
+  var NEAR_MIN_M = 30;            // offer a spot this close however good the reading (about 100 ft)
+  var NEAR_MAX_M = 100;           // and none farther than this however poor it is
+  var NEAR_DEFAULT_M = 30;        // when the reading's accuracy isn't known
   var EDGE_EPS = 1e-9;            // arithmetic noise right at the image's edge
   var CARRY_EPS = 0.002;          // same as EPS in store.js's moveFraction; keep in step
   var BEARINGS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
@@ -287,6 +290,27 @@
     return isNum(metres) ? metres / (scaleOf(model) * model.aspect) : 0;
   }
 
+  // ── Spots near a reading ──
+
+  // The closest of `spots` ([{ x, y }], image fractions) to a coordinate, as
+  // { index, metres }; the first of them on a tie. Null when none is usable.
+  function nearest(model, spots, lat, lon) {
+    var best = null;
+    (Array.isArray(spots) ? spots : []).forEach(function(s, i) {
+      if (!s || !validPoint({ x: s.x, y: s.y, lat: lat, lon: lon })) return;
+      var metres = distance(toGround(model, s.x, s.y), { lat: lat, lon: lon });
+      if (!best || metres < best.metres) best = { index: i, metres: metres };
+    });
+    return best;
+  }
+
+  // How close, in metres, a spot must be to a reading of this accuracy to be
+  // offered in its place: a rough reading could be that far off.
+  function nearRange(acc) {
+    if (!isNum(acc) || acc <= 0) return NEAR_DEFAULT_M;
+    return Math.min(NEAR_MAX_M, Math.max(NEAR_MIN_M, acc));
+  }
+
   // ── Stored calibrations ──
 
   // Whether a stored image.geo is usable, and its fit; bad points are ignored.
@@ -325,6 +349,11 @@
     toImage: toImage,
     toGround: toGround,
     accuracyFraction: accuracyFraction,
+    NEAR_MIN_M: NEAR_MIN_M,
+    NEAR_MAX_M: NEAR_MAX_M,
+    NEAR_DEFAULT_M: NEAR_DEFAULT_M,
+    nearest: nearest,
+    nearRange: nearRange,
     status: status,
     carry: carry
   };
