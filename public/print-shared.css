@@ -4,7 +4,10 @@ body { font-family: Arial, sans-serif; font-size: 10pt; color: #000; background:
 .page { width: 8.5in; min-height: 11in; padding: 0.75in; margin: 0 auto; }
 @media print {
   .no-print { display: none !important; }
-  .page { padding: 0.6in; page-break-after: always; }
+  /* No bottom padding: the browser keeps it with the section's last line, so a
+     line that ends within 0.6in of the sheet's bottom would move to a sheet of
+     its own (the form number did). The sheet's own margin is the space there. */
+  .page { padding: 0.6in 0.6in 0; page-break-after: always; }
   .page:last-child { page-break-after: avoid; }
 }
 

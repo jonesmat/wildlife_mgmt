@@ -14,6 +14,7 @@
 <script src="/theme.js"></script>
 <script src="/store.js"></script>
 <script src="/ui.js"></script>
+<script src="/map-view.js"></script>
 <script src="/dialog.js"></script>
 <script src="/photo-source.js"></script>
 <script src="/version.js"></script>
@@ -50,23 +51,36 @@
   background: white; border-radius: 10px; padding: 24px 28px; width: 440px;
   max-width: calc(100vw - 48px); box-shadow: 0 8px 32px rgba(0,0,0,0.25);
 }
+/* Lining up two images: as big as the window allows. A step's body takes the
+   room its status and buttons leave, and scrolls when that is too little. */
 .set-modal.align-modal {
-  width: 1100px; max-height: calc(100vh - 32px); overflow-y: auto; padding: 20px 22px;
+  display: flex; flex-direction: column; width: min(1400px, 96vw); max-width: none;
+  height: 94vh; height: 94dvh; padding: 18px 20px;
 }
+.align-modal .btn { min-height: 44px; }
+.align-step { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.align-body {
+  display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: 4px; /* room for a map's focus ring */
+}
+.align-body > * { flex-shrink: 0; }
 .align-title { color: #1a4a1a; font-size: 1.05rem; margin-bottom: 6px; }
 .align-hint { font-size: 0.86rem; color: #555; margin-bottom: 10px; }
-.align-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; font-size: 0.82rem; color: #555; }
+.align-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
 .align-toolbar .btn { font-size: 0.78rem; padding: 5px 11px; }
-.align-zoom.active { background: #1a4a1a; color: white; border-color: #1a4a1a; }
 .align-cols { display: flex; gap: 14px; }
-.align-col { flex: 1 1 0; min-width: 0; }
-.align-col-title { font-size: 0.8rem; font-weight: 700; color: #1a4a1a; margin-bottom: 5px; }
+#alignPinStep .align-cols { flex: 1 0 auto; }
+.align-col { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; }
+.align-col-head { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+.align-col-title { flex: 1; min-width: 0; font-size: 0.8rem; font-weight: 700; color: #1a4a1a; }
 .align-col-title span { font-weight: 400; color: #777; }
-.align-scroll {
+/* Zooming and panning are map-view.js. */
+.align-map { flex: 1 0 200px; border: 2px solid #1a4a1a; border-radius: 8px; background: #f5f8f5; }
+.align-preview {
   border: 2px solid #1a4a1a; border-radius: 8px; overflow: auto; max-height: 58vh; background: #f5f8f5;
 }
-.align-stage { position: relative; width: 100%; cursor: crosshair; }
-.align-stage img { width: 100%; display: block; user-select: none; }
+.align-preview > div { position: relative; }
+.align-preview img { width: 100%; display: block; }
 .align-pins { position: absolute; inset: 0; pointer-events: none; }
 .align-pin {
   position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%;
@@ -82,6 +96,25 @@
 .align-legend li { margin-bottom: 3px; break-inside: avoid; }
 .align-legend .muted { color: #999; }
 .align-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
+/* A map in one of the panes: the image's proportions (set by map-view.js), kept
+   low enough that there is page left to scroll by. */
+.set-map {
+  width: 100%; border: 2px solid #1a4a1a; border-radius: 8px; background: #f5f8f5; margin-top: 8px;
+  min-height: min(320px, 55vh); max-height: calc(100vh - 190px); max-height: calc(100dvh - 190px);
+}
+/* Points of the route being drawn. They keep their size while the map zooms. */
+.route-dot {
+  position: absolute; width: 14px; height: 14px; transform: translate(-50%, -50%); border-radius: 50%;
+  background: #ffffff; border: 2px solid #7a1010; pointer-events: auto; cursor: pointer;
+}
+.route-dot.start { background: #1a8a1a; }
+.route-dot.end { background: #e01818; }
+.route-dot.selected { width: 20px; height: 20px; border-width: 3px; background: #ffd700; }
+@media (pointer: coarse) { .route-dot::after { content: ''; position: absolute; inset: -8px; } } /* easier to hit */
+.poi-mark {
+  position: absolute; transform: translate(-50%, -50%); color: #e01818; font-size: 22px; font-weight: 700;
+  line-height: 1; text-shadow: 0 0 3px #fff, 0 0 6px #fff; pointer-events: none;
+}
 .geo-section { margin-top: 26px; }
 .geo-section .btn, .geo-section input[type="text"] { min-height: 44px; }
 .geo-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
@@ -90,10 +123,6 @@
 .geo-warn { color: #a05a00; }
 #geoStatus { font-size: 0.9rem; color: #333; line-height: 1.5; margin: 10px 0; }
 #geoStatus:focus, .geo-step-title:focus { outline: none; }
-.geo-zoom { min-width: 44px; font-size: 1.1rem; line-height: 1; padding: 6px 14px; }
-.geo-map { margin-top: 8px; }
-.geo-map .align-stage { cursor: default; touch-action: manipulation; }
-.geo-map.picking .align-stage { cursor: crosshair; }
 /* The spot being marked: a ring, so the place under it stays visible. */
 .align-pin.geo-target {
   background: radial-gradient(circle, #e01818 0 2px, transparent 2.5px); border: 3px solid #e01818;
@@ -116,10 +145,18 @@
 .geo-list .align-pin { position: static; margin: 0; flex-shrink: 0; }
 .geo-list .geo-what { flex: 1; min-width: 0; color: #555; overflow-wrap: anywhere; }
 .geo-list strong { color: #222; }
-@media (max-width: 700px) {
+@media (max-width: 720px), (max-height: 560px) {
+  .set-modal.align-modal { width: 100%; height: 100vh; height: 100dvh; border-radius: 0; padding: 12px; }
+}
+@media (max-height: 560px) { #alignPinStep .align-title, #alignPinStep .align-hint { display: none; } }
+@media (max-width: 720px) {
+  .set-map { min-height: min(340px, 55vh); max-height: 60vh; }
   .align-cols { flex-direction: column; }
-  .align-scroll { max-height: 40vh; }
+  .align-col { flex: none; }
+  .align-map { flex: none; height: max(220px, 38vh); }
+  .align-preview { max-height: 40vh; }
   .align-legend { columns: 1; }
+  .align-actions { margin-top: 8px; }
 }
 </style>
 <script src="/google-sync.js"></script>
@@ -196,13 +233,9 @@
             </div>
           </div>
 
-          <div class="geo-row">
-            <button type="button" class="btn btn-secondary geo-zoom" id="geoZoomOut" aria-label="Zoom out" onclick="geoZoomBy(0.5)">&minus;</button>
-            <button type="button" class="btn btn-secondary geo-zoom" id="geoZoomIn" aria-label="Zoom in" onclick="geoZoomBy(2)">+</button>
-            <span id="geoZoomText" style="font-size:0.82rem;color:#777"></span>
-          </div>
-          <div class="align-scroll geo-map" id="geoMap">
-            <div class="align-stage" id="geoStage" onclick="geoMapTap(event)">
+          <div class="geo-row" id="geoMapControls"></div>
+          <div class="set-map" id="geoMap">
+            <div id="geoStage" onclick="geoMapTap(event)">
               <img id="geoMapImg" alt="Property image with the reference points" draggable="false">
               <div class="align-pins" id="geoPins"></div>
             </div>
@@ -302,12 +335,16 @@
         <div style="font-size:0.82rem;color:#777;margin-bottom:8px">
           Click along the route on the map to add points — green dot marks the start, red the end.
           Click a point to select it, then use <strong>Delete Point</strong> to remove it,
-          or <strong>Clear</strong> to start the route over.
+          or <strong>Clear</strong> to start the route over. Pinch or use the buttons to zoom, drag to move the map.
         </div>
-        <div id="routeMapWrap" style="position:relative;cursor:crosshair;display:inline-block;max-width:100%" onclick="routeMapClick(event)">
-          <img id="routeMapImg" draggable="false" style="display:block;max-width:100%;max-height:60vh" alt="Property map">
-          <svg id="routeSvg" viewBox="0 0 100 100" preserveAspectRatio="none"
-               style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></svg>
+        <div id="routeMapControls"></div>
+        <div class="set-map" id="routeMapWrap">
+          <div id="routeMapStage" onclick="routeMapClick(event)">
+            <img id="routeMapImg" draggable="false" alt="Property map">
+            <svg id="routeSvg" viewBox="0 0 100 100" preserveAspectRatio="none"
+                 style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></svg>
+            <div class="align-pins" id="routeDots"></div>
+          </div>
         </div>
         <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
           <button class="btn btn-secondary" onclick="undoRoutePoint()">Undo Point</button>
@@ -346,10 +383,13 @@
           <label>Notes (optional)</label>
           <input type="text" id="poiNotes" placeholder="Access, landmarks, etc.">
         </div>
-        <div style="font-size:0.82rem;color:#777;margin-bottom:8px">Click the map to place the point.</div>
-        <div id="poiMapWrap" style="position:relative;cursor:crosshair;display:inline-block;max-width:100%" onclick="poiMapClick(event)">
-          <img id="poiMapImg" draggable="false" style="display:block;max-width:100%;max-height:60vh" alt="Property map">
-          <span id="poiMark" style="display:none;position:absolute;transform:translate(-50%,-50%);color:#e01818;font-size:22px;font-weight:700;line-height:1;text-shadow:0 0 3px #fff,0 0 6px #fff;pointer-events:none">&#10010;</span>
+        <div style="font-size:0.82rem;color:#777;margin-bottom:8px">Tap or click the map to place the point. Pinch or use the buttons to zoom, drag to move the map.</div>
+        <div id="poiMapControls"></div>
+        <div class="set-map" id="poiMapWrap">
+          <div id="poiMapStage" onclick="poiMapClick(event)">
+            <img id="poiMapImg" draggable="false" alt="Property map">
+            <span id="poiMark" class="poi-mark" style="display:none">&#10010;</span>
+          </div>
         </div>
         <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
           <span style="flex:1"></span>
@@ -961,78 +1001,83 @@ Rules:
 
 <!-- Align new property image modal -->
 <div class="set-modal-overlay" id="alignModal">
-  <div class="set-modal align-modal">
-    <div id="alignPinStep">
-      <h3 class="align-title">Line up the new property image</h3>
-      <p class="align-hint">
-        <span id="alignWhy">So existing locations land in the right place</span>, pin the <strong>same spots</strong> on both
-        images: click a spot on the current image, then that spot on the new one. Add at least
-        <strong>3 pairs</strong>, spread far apart (road intersections, building corners, pond edges).
-        A 4th pair lets the app check the fit.
-      </p>
-      <div class="align-toolbar">
-        <span>Zoom</span>
-        <button class="btn btn-secondary align-zoom" data-z="1" onclick="setAlignZoom(1)">1&times;</button>
-        <button class="btn btn-secondary align-zoom" data-z="2" onclick="setAlignZoom(2)">2&times;</button>
-        <button class="btn btn-secondary align-zoom" data-z="4" onclick="setAlignZoom(4)">4&times;</button>
-        <span style="flex:1"></span>
-        <button class="btn btn-secondary" id="alignUndoBtn" onclick="undoAlignPin()">Undo Last Pin</button>
-        <button class="btn btn-secondary" id="alignClearBtn" onclick="clearAlignPins()">Clear Pins</button>
-      </div>
-      <div class="align-cols">
-        <div class="align-col">
-          <div class="align-col-title">Current image <span id="alignOldCount"></span></div>
-          <div class="align-scroll" id="alignOldScroll">
-            <div class="align-stage" onclick="alignClick(event, 'old')">
-              <img id="alignOldImg" alt="Current property image" draggable="false">
-              <div class="align-pins" id="alignOldPins"></div>
+  <div class="set-modal align-modal" role="dialog" aria-modal="true" aria-label="Line up the new property image">
+    <div class="align-step" id="alignPinStep">
+      <div class="align-body">
+        <h3 class="align-title">Line up the new property image</h3>
+        <p class="align-hint">
+          <span id="alignWhy">So existing locations land in the right place</span>, pin the <strong>same spots</strong> on both
+          images: click a spot on the current image, then that spot on the new one. Add at least
+          <strong>3 pairs</strong>, spread far apart (road intersections, building corners, pond edges).
+          A 4th pair lets the app check the fit. Pinch or scroll to zoom, drag to move an image.
+        </p>
+        <div class="align-toolbar">
+          <button class="btn btn-secondary" id="alignUndoBtn" onclick="undoAlignPin()">Undo Last Pin</button>
+          <button class="btn btn-secondary" id="alignClearBtn" onclick="clearAlignPins()">Clear Pins</button>
+        </div>
+        <div class="align-cols">
+          <div class="align-col">
+            <div class="align-col-head">
+              <div class="align-col-title">Current image <span id="alignOldCount"></span></div>
+              <div id="alignOldControls"></div>
+            </div>
+            <div class="align-map" id="alignOldMap">
+              <div id="alignOldStage" onclick="alignClick(event, 'old')">
+                <img id="alignOldImg" alt="Current property image" draggable="false">
+                <div class="align-pins" id="alignOldPins"></div>
+              </div>
+            </div>
+          </div>
+          <div class="align-col">
+            <div class="align-col-head">
+              <div class="align-col-title">New image <span id="alignNewCount"></span></div>
+              <div id="alignNewControls"></div>
+            </div>
+            <div class="align-map" id="alignNewMap">
+              <div id="alignNewStage" onclick="alignClick(event, 'new')">
+                <img id="alignNewImg" alt="New property image" draggable="false">
+                <div class="align-pins" id="alignNewPins"></div>
+              </div>
             </div>
           </div>
         </div>
-        <div class="align-col">
-          <div class="align-col-title">New image <span id="alignNewCount"></span></div>
-          <div class="align-scroll" id="alignNewScroll">
-            <div class="align-stage" onclick="alignClick(event, 'new')">
-              <img id="alignNewImg" alt="New property image" draggable="false">
-              <div class="align-pins" id="alignNewPins"></div>
-            </div>
-          </div>
-        </div>
       </div>
-      <div class="align-status" id="alignStatus"></div>
+      <div class="align-status" id="alignStatus" role="status"></div>
       <div class="align-actions">
         <button class="btn btn-secondary" onclick="closeAlign()">Cancel</button>
         <button class="btn btn-primary" id="alignPreviewBtn" disabled onclick="showAlignPreview()">Preview Locations</button>
       </div>
     </div>
 
-    <div id="alignPreviewStep" style="display:none">
-      <h3 class="align-title" id="alignPreviewTitle">Check recent locations</h3>
-      <p class="align-hint">
-        <span id="alignPreviewWhat">Recent activities</span> as they sit on the current image (left) and where they will land on the new
-        image (right). If they line up with the same spots, accept the change.
-      </p>
-      <div class="align-cols">
-        <div class="align-col">
-          <div class="align-col-title">Before &mdash; current image</div>
-          <div class="align-scroll">
-            <div class="align-stage">
-              <img id="alignBeforeImg" alt="Current property image">
-              <div class="align-pins" id="alignBeforePins"></div>
+    <div class="align-step" id="alignPreviewStep" style="display:none">
+      <div class="align-body">
+        <h3 class="align-title" id="alignPreviewTitle">Check recent locations</h3>
+        <p class="align-hint">
+          <span id="alignPreviewWhat">Recent activities</span> as they sit on the current image (left) and where they will land on the new
+          image (right). If they line up with the same spots, accept the change.
+        </p>
+        <div class="align-cols">
+          <div class="align-col">
+            <div class="align-col-title" style="flex:none;margin-bottom:5px">Before &mdash; current image</div>
+            <div class="align-preview">
+              <div>
+                <img id="alignBeforeImg" alt="Current property image">
+                <div class="align-pins" id="alignBeforePins"></div>
+              </div>
+            </div>
+          </div>
+          <div class="align-col">
+            <div class="align-col-title" style="flex:none;margin-bottom:5px">After &mdash; new image</div>
+            <div class="align-preview">
+              <div>
+                <img id="alignAfterImg" alt="New property image">
+                <div class="align-pins" id="alignAfterPins"></div>
+              </div>
             </div>
           </div>
         </div>
-        <div class="align-col">
-          <div class="align-col-title">After &mdash; new image</div>
-          <div class="align-scroll">
-            <div class="align-stage">
-              <img id="alignAfterImg" alt="New property image">
-              <div class="align-pins" id="alignAfterPins"></div>
-            </div>
-          </div>
-        </div>
+        <ol class="align-legend" id="alignLegend"></ol>
       </div>
-      <ol class="align-legend" id="alignLegend"></ol>
       <div class="align-status" id="alignSummary"></div>
       <div class="align-actions">
         <button class="btn btn-secondary" onclick="closeAlign()">Cancel</button>
@@ -1255,13 +1300,12 @@ async function placedOnImage(imgId) {
 // known. They are stored on the image as image.geo; the maths is in geo.js.
 
 var GEO_MAX_POINTS = 8;       // the store refuses more
-var GEO_ZOOM_MAX = 8;
 var GEO_FAR_M = 50000;        // farther than this from every other point is suspicious
 var GEO_ROUGH_M = 30;         // a reading worse than this makes a poor reference point
 var GEO_TEXAS = { south: 25.5, north: 37, west: -107, east: -93 }; // generous
 
 var geoShownId = null;  // the image the section is showing
-var geoZoom = 1;
+var geoView = null;     // its map (map-view.js), once there is an image
 var geoAdd = null;      // while adding a point: { step, x, y, reading }
 var geoHere = null;     // "Show where I am": { x, y, width } on the image, in fractions
 var geoJob = null;      // the running Locate.get
@@ -1311,13 +1355,19 @@ function renderGeo() {
   if (!ready) { geoShownId = null; return; }
   if (img.id !== geoShownId) {
     geoShownId = img.id;
-    document.getElementById('geoMapImg').src = '/property-images/' + sanFn(img.filename);
-    geoSetZoom(1);
+    if (!geoView) {
+      geoView = MapView.create(document.getElementById('geoMap'), {
+        stage: document.getElementById('geoStage'), img: document.getElementById('geoMapImg'),
+        controls: document.getElementById('geoMapControls'), wheel: 'ctrl', matchImage: true,
+        label: 'Property image with the reference points'
+      });
+    }
+    geoView.setImage('/property-images/' + sanFn(img.filename));
   }
 
   var points = geoPoints(img), status = GeoFit.status(img.geo), step = geoAdd ? geoAdd.step : 0;
   document.getElementById('geoStatus').innerHTML = geoStatusHtml(status);
-  document.getElementById('geoMap').classList.toggle('picking', step === 1);
+  document.getElementById('geoMap').classList.toggle('mv-picks', step === 1);
   geoShow('geoStep1', step === 1);
   geoShow('geoStep1Actions', step === 1);
   geoShow('geoStep2', step === 2);
@@ -1381,7 +1431,7 @@ function geoListHtml(points, status) {
   }).join('');
 }
 
-// ── Its map: the image in a scrolling box, with markers that don't zoom ──
+// ── Its map ──
 
 function geoDrawPins() {
   var html = '';
@@ -1396,36 +1446,12 @@ function geoDrawPins() {
   document.getElementById('geoPins').innerHTML = html;
 }
 
-function geoSetZoom(z) {
-  var box = document.getElementById('geoMap'), stage = document.getElementById('geoStage');
-  // Keep whatever is in the middle of the box there.
-  var x = (box.scrollLeft + box.clientWidth / 2) / (stage.offsetWidth || 1);
-  var y = (box.scrollTop + box.clientHeight / 2) / (stage.offsetHeight || 1);
-  geoZoom = z;
-  stage.style.width = (z * 100) + '%';
-  geoCenterOn(x, y);
-  document.getElementById('geoZoomOut').disabled = z <= 1;
-  document.getElementById('geoZoomIn').disabled = z >= GEO_ZOOM_MAX;
-  document.getElementById('geoZoomText').textContent = 'Zoom ' + z + '\u00d7';
-}
-
-function geoZoomBy(factor) {
-  geoSetZoom(Math.min(GEO_ZOOM_MAX, Math.max(1, geoZoom * factor)));
-}
-
-function geoCenterOn(x, y) {
-  var box = document.getElementById('geoMap'), stage = document.getElementById('geoStage');
-  box.scrollLeft = x * stage.offsetWidth - box.clientWidth / 2;
-  box.scrollTop = y * stage.offsetHeight - box.clientHeight / 2;
-}
-
 function geoMapTap(ev) {
   if (!geoAdd || geoAdd.step !== 1) return;
-  var r = document.getElementById('geoMapImg').getBoundingClientRect();
-  var x = (ev.clientX - r.left) / r.width, y = (ev.clientY - r.top) / r.height;
-  if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return;
-  geoAdd.x = Math.round(x * 10000) / 10000;
-  geoAdd.y = Math.round(y * 10000) / 10000;
+  var at = geoView.toImage(ev.clientX, ev.clientY);
+  if (!at.inside) return;
+  geoAdd.x = Math.round(at.x * 10000) / 10000;
+  geoAdd.y = Math.round(at.y * 10000) / 10000;
   geoDrawPins();
   geoSpotMarked();
 }
@@ -1653,7 +1679,7 @@ function geoShowHere() {
     }
     geoHere = { x: at.x, y: at.y, width: 2 * GeoFit.accuracyFraction(status.fit.model, r.acc) };
     geoDrawPins();
-    geoCenterOn(at.x, at.y);
+    geoView.reveal(at.x, at.y, { zoom: 3 }); // close enough to compare with the photo
     document.getElementById('geoMap').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     ended('The blue dot is you, ' + Locate.describe(r) + '. You should be somewhere inside the circle. ' +
       'If the dot is clearly in the wrong place, check your reference points.');
@@ -1667,11 +1693,12 @@ if (window.spaOnLeave) spaOnLeave(geoStopLocating);
 // maps old-image fractions (0..1) to new-image fractions, which handles a
 // new image that is shifted, scaled, rotated or cropped differently.
 
-var align = null; // { upload, placed, oldPins, newPins, m, zoom }
+var align = null; // { upload, placed, oldPins, newPins, m }
+var alignViews = null; // { old, new }: each image's map (map-view.js), made when first needed
 var ALIGN_PREVIEW_MAX = 10;
 
 function openAlign(upload, placed) {
-  align = { upload: upload, placed: placed, geo: geoPoints(geoImage()), fromId: currentId, oldPins: [], newPins: [], m: null, zoom: 1 };
+  align = { upload: upload, placed: placed, geo: geoPoints(geoImage()), fromId: currentId, oldPins: [], newPins: [], m: null };
   var onlyGeo = !placed.total; // nothing to move but the reference points
   document.getElementById('alignWhy').textContent = onlyGeo
     ? 'So your reference points carry over' : 'So existing locations land in the right place';
@@ -1679,15 +1706,27 @@ function openAlign(upload, placed) {
   document.getElementById('alignPreviewTitle').textContent = onlyGeo ? 'Check the reference points' : 'Check recent locations';
   document.getElementById('alignPreviewWhat').textContent = onlyGeo ? 'Your reference points' : 'Recent activities';
   var oldSrc = '/property-images/' + sanFn(imgFileById(currentId));
-  document.getElementById('alignOldImg').src = oldSrc;
   document.getElementById('alignBeforeImg').src = oldSrc;
-  document.getElementById('alignNewImg').src = upload.dataUrl;
   document.getElementById('alignAfterImg').src = upload.dataUrl;
   document.getElementById('alignPinStep').style.display = '';
   document.getElementById('alignPreviewStep').style.display = 'none';
-  setAlignZoom(1);
   redrawAlignPins();
-  document.getElementById('alignModal').classList.add('open');
+  document.getElementById('alignModal').classList.add('open'); // before the maps, which measure their room
+  if (!alignViews) {
+    alignViews = { old: alignMap('Old', 'Current property image'), 'new': alignMap('New', 'New property image') };
+  }
+  alignViews.old.setImage(oldSrc);
+  alignViews['new'].setImage(upload.dataUrl);
+  alignViews.old.fit();
+  alignViews['new'].fit();
+  document.getElementById('alignOldMap').focus({ preventScroll: true }); // so the + and - keys work straight away
+}
+
+function alignMap(side, label) {
+  return MapView.create(document.getElementById('align' + side + 'Map'), {
+    stage: document.getElementById('align' + side + 'Stage'), img: document.getElementById('align' + side + 'Img'),
+    controls: document.getElementById('align' + side + 'Controls'), picks: true, label: label
+  });
 }
 
 function closeAlign() {
@@ -1695,27 +1734,13 @@ function closeAlign() {
   align = null;
 }
 
-function setAlignZoom(z) {
-  if (!align) return;
-  align.zoom = z;
-  ['alignOldScroll', 'alignNewScroll'].forEach(function(id) {
-    document.querySelector('#' + id + ' .align-stage').style.width = (z * 100) + '%';
-  });
-  document.querySelectorAll('.align-zoom').forEach(function(b) {
-    b.classList.toggle('active', Number(b.getAttribute('data-z')) === z);
-  });
-}
-
 function alignClick(ev, side) {
-  if (!align) return;
-  var img = document.getElementById(side === 'old' ? 'alignOldImg' : 'alignNewImg');
-  var r = img.getBoundingClientRect();
-  var x = (ev.clientX - r.left) / r.width;
-  var y = (ev.clientY - r.top) / r.height;
-  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  if (!align || ev.detail > 1) return; // a double-click zooms; its first click placed the pin
+  var at = alignViews[side].toImage(ev.clientX, ev.clientY);
+  if (!at.inside) return;
   var mine = side === 'old' ? align.oldPins : align.newPins;
   var other = side === 'old' ? align.newPins : align.oldPins;
-  var pt = { x: x, y: y };
+  var pt = { x: at.x, y: at.y };
   // A side may lead the other by one pin; clicking it again moves that pin.
   if (mine.length > other.length) mine[mine.length - 1] = pt;
   else mine.push(pt);
@@ -2520,6 +2545,7 @@ var routes = [];
 var drawPoints = [];
 var editingRouteId = null;   // route id when editing, null when drawing new
 var selectedPointIdx = null; // selected vertex while editing/drawing
+var routeView = null;        // the drawing's map (map-view.js), made when it is first opened
 
 function imgFileById(id) {
   for (var i = 0; i < images.length; i++) {
@@ -2528,23 +2554,25 @@ function imgFileById(id) {
   return null;
 }
 
-function routeSvgMarkup(points, showPoints) {
+function routeSvgMarkup(points) {
   if (!points.length) return '';
   var pts = points.map(function(p) { return (p.x * 100) + ',' + (p.y * 100); }).join(' ');
-  var svg = '<polyline points="' + pts + '" fill="none" stroke="#e01818" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>';
-  // Vertex dots are shown only while drawing/editing; saved previews show just the line.
-  // Dots are clickable for select-then-delete.
-  if (showPoints) {
-    points.forEach(function(p, i) {
-      var sel = (i === selectedPointIdx);
-      var col = sel ? '#ffd700' : (i === 0) ? '#1a8a1a' : (i === points.length - 1 ? '#e01818' : '#ffffff');
-      svg += '<circle cx="' + (p.x * 100) + '" cy="' + (p.y * 100) + '" r="' + (sel ? 1.6 : 1) + '"' +
-        ' fill="' + col + '" stroke="#7a1010" stroke-width="' + (sel ? 0.5 : 0.3) + '"' +
-        ' style="pointer-events:all;cursor:pointer"' +
-        ' onclick="selectRoutePoint(' + i + ');event.stopPropagation()"/>';
-    });
-  }
-  return svg;
+  return '<polyline points="' + pts + '" fill="none" stroke="#e01818" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>';
+}
+
+// The points of the route being drawn, clickable for select-then-delete.
+function routeDotsHtml(points, selected) {
+  return points.map(function(p, i) {
+    var cls = i === selected ? ' selected' : i === 0 ? ' start' : i === points.length - 1 ? ' end' : '';
+    return '<div class="route-dot' + cls + '" style="left:' + (p.x * 100) + '%;top:' + (p.y * 100) + '%"' +
+      ' onclick="routeDotClick(event, ' + i + ')"></div>';
+  }).join('');
+}
+
+function routeDotClick(ev, i) {
+  ev.stopPropagation(); // not a new point
+  if (ev.detail > 1) return; // a double-click that added this point, or zooms in on it
+  selectRoutePoint(i);
 }
 
 function selectRoutePoint(i) {
@@ -2596,9 +2624,17 @@ function renderRoutes() {
 
 function openRoutePanel(title, imgFn) {
   document.getElementById('routeDrawTitle').textContent = title;
-  document.getElementById('routeMapImg').src = '/property-images/' + imgFn;
-  document.getElementById('routeDraw').style.display = '';
+  document.getElementById('routeDraw').style.display = ''; // before the map, which measures its room
   document.getElementById('newRouteBtn').style.display = 'none';
+  if (!routeView) {
+    routeView = MapView.create(document.getElementById('routeMapWrap'), {
+      stage: document.getElementById('routeMapStage'), img: document.getElementById('routeMapImg'),
+      controls: document.getElementById('routeMapControls'), wheel: 'ctrl', matchImage: true, picks: true,
+      label: 'Property map with the route'
+    });
+  }
+  routeView.setImage('/property-images/' + imgFn);
+  routeView.fit();
   selectedPointIdx = null;
   redrawRoute();
 }
@@ -2632,18 +2668,17 @@ function startEditRoute(id) {
 }
 
 function routeMapClick(ev) {
-  var img = document.getElementById('routeMapImg');
-  var r = img.getBoundingClientRect();
-  var x = (ev.clientX - r.left) / r.width;
-  var y = (ev.clientY - r.top) / r.height;
-  if (x < 0 || x > 1 || y < 0 || y > 1) return;
-  drawPoints.push({ x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 });
+  if (ev.detail > 1) return; // a double-click zooms; its first click added the point
+  var at = routeView.toImage(ev.clientX, ev.clientY);
+  if (!at.inside) return;
+  drawPoints.push({ x: Math.round(at.x * 10000) / 10000, y: Math.round(at.y * 10000) / 10000 });
   selectedPointIdx = null;
   redrawRoute();
 }
 
 function redrawRoute() {
-  document.getElementById('routeSvg').innerHTML = routeSvgMarkup(drawPoints, true);
+  document.getElementById('routeSvg').innerHTML = routeSvgMarkup(drawPoints);
+  document.getElementById('routeDots').innerHTML = routeDotsHtml(drawPoints, selectedPointIdx);
   document.getElementById('routeSaveBtn').disabled = drawPoints.length < 2;
   document.getElementById('routeDelPointBtn').disabled = (selectedPointIdx === null);
 }
@@ -2701,6 +2736,7 @@ var pois = [];
 var editingPoiId = null;
 var poiImgId = null; // property image the editor map is showing
 var poiLoc = null;   // staged { img, x, y } while the editor is open
+var poiView = null;  // the editor's map (map-view.js), made when it is first opened
 
 async function loadPois() {
   try { pois = await (await fetch('/api/pois')).json(); }
@@ -2739,9 +2775,17 @@ function renderPois() {
 function openPoiPanel(title, imgId) {
   poiImgId = imgId;
   document.getElementById('poiEditTitle').textContent = title;
-  document.getElementById('poiMapImg').src = '/property-images/' + imgFileById(imgId);
-  document.getElementById('poiEdit').style.display = '';
+  document.getElementById('poiEdit').style.display = ''; // before the map, which measures its room
   document.getElementById('newPoiBtn').style.display = 'none';
+  if (!poiView) {
+    poiView = MapView.create(document.getElementById('poiMapWrap'), {
+      stage: document.getElementById('poiMapStage'), img: document.getElementById('poiMapImg'),
+      controls: document.getElementById('poiMapControls'), wheel: 'ctrl', matchImage: true, picks: true,
+      label: 'Property map with the point of interest'
+    });
+  }
+  poiView.setImage('/property-images/' + imgFileById(imgId));
+  poiView.fit();
   redrawPoiMark();
 }
 
@@ -2775,12 +2819,9 @@ function startEditPoi(id) {
 }
 
 function poiMapClick(ev) {
-  var img = document.getElementById('poiMapImg');
-  var r = img.getBoundingClientRect();
-  var x = (ev.clientX - r.left) / r.width;
-  var y = (ev.clientY - r.top) / r.height;
-  if (x < 0 || x > 1 || y < 0 || y > 1) return;
-  poiLoc = { img: poiImgId, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
+  var at = poiView.toImage(ev.clientX, ev.clientY);
+  if (!at.inside) return;
+  poiLoc = { img: poiImgId, x: Math.round(at.x * 10000) / 10000, y: Math.round(at.y * 10000) / 10000 };
   redrawPoiMark();
 }
 

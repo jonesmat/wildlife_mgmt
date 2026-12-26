@@ -9,7 +9,7 @@
 // the optional Google Drive sync (/oauth/* and *.googleapis.com) is always
 // network-only.
 
-var CACHE = 'wm-shell-v15';
+var CACHE = 'wm-shell-v16';
 
 // Core shell precached on install so the app opens offline even on a page the
 // user hasn't visited yet. Parameterized routes (/report/:year, /yearbook/:year)
@@ -17,7 +17,7 @@ var CACHE = 'wm-shell-v15';
 var SHELL = [
   '/', '/activity', '/plan', '/reports', '/settings', '/bucks', '/aging', '/census', '/assets',
   '/map', '/trends', '/history', '/privacy', '/terms', '/plan-print',
-  '/theme.js', '/store.js', '/ui.js', '/practices.js', '/report-check.js', '/report-map.js',
+  '/theme.js', '/store.js', '/ui.js', '/map-view.js', '/practices.js', '/report-check.js', '/report-map.js',
   '/plan-check.js', '/check-panel.js',
   '/targets.js', '/practice-history.js', '/geo.js', '/locate.js', '/dialog.js', '/google-sync.js', '/spa.js',
   '/photo-source.js', '/help.js', '/welcome.js', '/version.js', '/activities-form.js',

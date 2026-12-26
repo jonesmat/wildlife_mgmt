@@ -14,6 +14,7 @@
 <script src="/theme.js"></script>
 <script src="/store.js"></script>
 <script src="/ui.js"></script>
+<script src="/map-view.js"></script>
 <link rel="stylesheet" href="/form-shared.css">
 <style>
 .map-controls {
@@ -27,10 +28,14 @@
 .year-label { font-weight: 700; color: #1a4a1a; min-width: 44px; display: inline-block; }
 
 .map-wrap {
-  position: relative; border: 2px solid #1a4a1a; border-radius: 10px;
-  overflow: hidden; background: #f5f8f5;
+  border: 2px solid #1a4a1a; border-radius: 10px; background: #f5f8f5;
+  /* The image's proportions (set by map-view.js), kept low enough that the
+     controls or the detail panel still show, and there is page to scroll by */
+  width: 100%; min-height: min(320px, 55vh); max-height: calc(100vh - 190px); max-height: calc(100dvh - 190px);
 }
-.map-wrap img { width: 100%; display: block; }
+@media (max-width: 720px) {
+  .map-wrap { min-height: min(340px, 55vh); max-height: 60vh; }
+}
 .map-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
 .map-pin {
@@ -78,7 +83,7 @@
 </header>
 
 <div class="layout">
-  <main class="main" style="max-width:980px">
+  <main class="main" style="max-width:1400px">
     <div class="map-controls">
       <span id="imageSelectWrap" style="display:none">
         <label>Map:</label>
@@ -107,12 +112,15 @@
         <label><input type="checkbox" id="showPois" checked onchange="render()"> Show points of interest</label>
       </span>
       <span id="pinCount" style="color:#777;margin-left:auto"></span>
+      <span id="mapZoom"></span>
     </div>
 
     <div class="map-wrap" id="mapWrap" style="display:none">
-      <img id="mapImg" alt="Property map">
-      <svg class="map-svg" id="routeSvg" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
-      <div id="pinLayer"></div>
+      <div id="mapStage">
+        <img id="mapImg" alt="Property map" draggable="false">
+        <svg class="map-svg" id="routeSvg" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+        <div id="pinLayer"></div>
+      </div>
     </div>
     <div class="map-empty" id="mapEmpty" style="display:none"></div>
 
@@ -123,6 +131,7 @@
 <script>
 var propImages = [], currentPropId = null, routes = [], entries = [], assets = [], pois = [];
 var selectedImageId = null, selectedEntryId = null, selectedAssetId = null, selectedPoiId = null;
+var mapView = null; // zooming and panning (map-view.js), once there is an image
 
 // Same category icons as the Asset Registry page
 var ASSET_ICONS = {
@@ -290,7 +299,13 @@ function render() {
   }
   if (!img) return;
   document.getElementById('mapWrap').style.display = '';
-  document.getElementById('mapImg').src = '/property-images/' + img.filename;
+  if (!mapView) {
+    mapView = MapView.create(document.getElementById('mapWrap'), {
+      stage: document.getElementById('mapStage'), img: document.getElementById('mapImg'),
+      controls: document.getElementById('mapZoom'), wheel: 'ctrl', matchImage: true
+    });
+  }
+  mapView.setImage('/property-images/' + img.filename); // the same image keeps its zoom
 
   // Routes drawn on this image
   var routeSvg = document.getElementById('routeSvg');
