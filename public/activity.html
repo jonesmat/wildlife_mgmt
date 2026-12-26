@@ -202,10 +202,16 @@
 .gps-pin-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .gps-pin-row button { min-height: 44px; }
 .gps-pin-row button:disabled { opacity: 0.5; cursor: not-allowed; }
-.gps-pin-text { font-size: 0.85rem; color: #555; line-height: 1.45; }
+.gps-pin-text { font-size: 0.85rem; color: #555; line-height: 1.45; overflow-wrap: anywhere; }
 .gps-pin-text a { color: #1a4a1a; }
 .gps-pin-text.warn { color: #a05a00; }
 .gps-pin-msg { margin-top: 6px; }
+/* "You're near a point of interest": one row of buttons, a long name cut short */
+.gps-pin-ask { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.gps-pin-ask:not(:empty) { margin-top: 6px; }
+.gps-pin-ask-btns { display: flex; gap: 8px; margin-top: 6px; }
+.gps-pin-ask-btns button { min-height: 44px; padding: 10px 12px; white-space: nowrap; flex-shrink: 0; }
+.gps-pin-ask-btns .gps-pin-ask-use { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .gps-pin-card { font-size: 0.8rem; color: #777; margin-top: 4px; }
 /* How accurate the pin is. Same as .geo-accuracy in settings.html:
    padding-bottom is a share of the width, so this stays a true circle. */
@@ -253,6 +259,8 @@
 .quick-foot .form-error { margin: 0 0 10px; }
 .quick-pin { margin-bottom: 10px; }
 .quick-foot #quickSaveBtn { width: 100%; min-height: 48px; font-size: 1rem; }
+/* A short screen (a phone on its side): scroll the whole sheet, so Save can be reached */
+@media (max-height: 560px) { .loc-modal.quick-modal { display: block; overflow-y: auto; } }
 .quick-foot-row { display: flex; gap: 8px; margin-top: 8px; }
 .quick-foot-row .btn { flex: 1; }
 
@@ -825,6 +833,11 @@
           <span id="formGpsText" class="gps-pin-text" role="status"></span>
           <button type="button" class="btn btn-secondary" id="formGpsStop" style="display:none" onclick="gpsPinStop()">Stop</button>
         </div>
+        <div id="formGpsAskText" class="gps-pin-text gps-pin-ask" role="status"></div>
+        <div id="formGpsAskBtns" class="gps-pin-ask-btns" role="group" aria-labelledby="formGpsAskText" style="display:none">
+          <button type="button" class="btn btn-secondary gps-pin-ask-use" id="formGpsAskUse" onclick="gpsPinAskUse()"></button>
+          <button type="button" class="btn btn-secondary" id="formGpsAskKeep" onclick="gpsPinAskKeep()"></button>
+        </div>
         <div id="formGpsNote" class="gps-pin-text" style="display:none"></div>
         <div id="formGpsSetup" class="gps-pin-text" style="display:none">To pin entries where you're standing, add reference points in <a href="/settings#property">Settings &rarr; Property</a>.</div>
         <div id="locPreview" style="display:none;position:relative;max-width:320px;margin-top:8px;border:1px solid #ddd;border-radius:6px;overflow:hidden">
@@ -887,6 +900,11 @@
         <button type="button" class="btn btn-secondary" id="locGpsStop" style="display:none" onclick="gpsPinStop()">Stop</button>
       </div>
       <div id="locGpsText" class="gps-pin-text" role="status"></div>
+      <div id="locGpsAskText" class="gps-pin-text gps-pin-ask" role="status"></div>
+      <div id="locGpsAskBtns" class="gps-pin-ask-btns" role="group" aria-labelledby="locGpsAskText" style="display:none">
+        <button type="button" class="btn btn-secondary gps-pin-ask-use" id="locGpsAskUse" onclick="gpsPinAskUse()"></button>
+        <button type="button" class="btn btn-secondary" id="locGpsAskKeep" onclick="gpsPinAskKeep()"></button>
+      </div>
     </div>
     <div class="loc-map-scroll" id="locMapScroll">
       <div class="loc-map-wrap" id="locMapWrap" onclick="locMapClick(event)">
@@ -927,6 +945,11 @@
           <button type="button" class="btn btn-secondary" id="quickGpsRemove" style="display:none" onclick="removeQuickPin()">Remove location</button>
         </div>
         <div id="quickGpsText" class="gps-pin-text" role="status"></div>
+        <div id="quickGpsAskText" class="gps-pin-text gps-pin-ask" role="status"></div>
+        <div id="quickGpsAskBtns" class="gps-pin-ask-btns" role="group" aria-labelledby="quickGpsAskText" style="display:none">
+          <button type="button" class="btn btn-secondary gps-pin-ask-use" id="quickGpsAskUse" onclick="gpsPinAskUse()"></button>
+          <button type="button" class="btn btn-secondary" id="quickGpsAskKeep" onclick="gpsPinAskKeep()"></button>
+        </div>
       </div>
       <button type="button" class="btn btn-primary" id="quickSaveBtn" onclick="saveQuickEntry()">Save</button>
       <div class="quick-foot-row">
@@ -973,6 +996,7 @@ var pendingPoiId = null;  // point of interest the entry's location comes from, 
 var logPois = [];         // points of interest from settings: [{ id, name, notes, loc }]
 var modalLoc = null;      // staged location while the picker modal is open
 var modalGps = null;      // and the reading it was pinned from
+var modalPoiId = null;    // and the point of interest accepted for it in the picker, if any
 var locModalImgId = null; // property image shown in the open picker
 
 // Photo taken on the home page (see startQuickCapture in index.html). Taken
@@ -2431,6 +2455,7 @@ function openLocPicker() {
   locModalImgId = imgId;
   modalLoc = pendingLoc ? { img: pendingLoc.img, x: pendingLoc.x, y: pendingLoc.y } : null;
   modalGps = pendingGps;
+  modalPoiId = null;
   document.getElementById('locMapImg').src = '/property-images/' + fn;
   locDrawMark();
   gpsPinShow('loc', '', false);
@@ -2510,6 +2535,7 @@ function locMapClick(ev) {
   if (x < 0 || x > 1 || y < 0 || y > 1) return;
   modalLoc = { img: locModalImgId, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
   modalGps = null; // placed by hand
+  modalPoiId = null;
   gpsPinStop();
   gpsPinShow('loc', '', false);
   locDrawMark();
@@ -2518,7 +2544,7 @@ function locMapClick(ev) {
 function saveLoc() {
   pendingLoc = modalLoc;
   pendingGps = modalGps;
-  pendingPoiId = null; // a spot set on the map replaces any point of interest
+  pendingPoiId = modalPoiId; // a spot set on the map replaces any other point of interest
   formDirty = true;
   closeLocPicker();
   updateLocUI();
@@ -2545,14 +2571,19 @@ function populatePoiSelect() {
     ? 'Manage points of interest' : '+ Save spots you reuse as points of interest';
 }
 
+// Put the form's entry at a point of interest
+function usePoi(p) {
+  pendingPoiId = p.id;
+  pendingLoc = { img: p.loc.img, x: p.loc.x, y: p.loc.y };
+  pendingGps = null;
+}
+
 function poiSelected() {
   gpsPinStop();
   gpsPinShow('form', '', false);
   var p = poiById(document.getElementById('fPoi').value);
   if (p && p.loc) {
-    pendingPoiId = p.id;
-    pendingLoc = { img: p.loc.img, x: p.loc.x, y: p.loc.y };
-    pendingGps = null;
+    usePoi(p);
   } else {
     // Back to a custom spot: keep the current marker as a starting point
     pendingPoiId = null;
@@ -2621,6 +2652,7 @@ function locDetailHtml(e) {
 // property image by geo.js, from the reference points set up in Settings.
 var GPS_PIN_ROUGH_M = 30; // same as GEO_ROUGH_M in settings.html
 var gpsPinRun = null;     // the read in progress: { where, job }
+var gpsPinAsk = null;     // the point of interest being offered instead of the pin: { where, poi }
 
 // A stored reading with only usable values in it (backups can hold anything), or null.
 function gpsPinReading(g) {
@@ -2688,8 +2720,10 @@ function gpsPinOffer(where, imgId) {
   }
 }
 
-// Turn the GPS off. The read never calls back afterwards.
+// Turn the GPS off and withdraw any question about its last result. The read
+// never calls back afterwards.
 function gpsPinStop() {
+  gpsPinAskEnd();
   var run = gpsPinRun;
   if (!run) return;
   gpsPinRun = null;
@@ -2698,8 +2732,10 @@ function gpsPinStop() {
 }
 
 // Read the position and hand onPin the spot on image imgId with its reading,
-// and the sentence to show. Anything else that can happen is said here.
-function gpsPinFind(where, imgId, onPin) {
+// and the sentence to show. Anything else that can happen is said here, and a
+// point of interest close by is offered. poiId is the one the entry is at, if
+// any: it is not offered while the entry is still there (no pin was placed).
+function gpsPinFind(where, imgId, poiId, onPin) {
   gpsPinStop();
   var run = gpsPinRun = { where: where, job: null };
   gpsPinShow(where, 'Finding your position…', true);
@@ -2709,11 +2745,13 @@ function gpsPinFind(where, imgId, onPin) {
   run.job.then(function(r) {
     if (gpsPinRun !== run) return;
     gpsPinRun = null;
-    var at = GeoFit.toImage(gpsPinFit(imgId).model, r.lat, r.lon);
+    var model = gpsPinFit(imgId).model;
+    var at = GeoFit.toImage(model, r.lat, r.lon);
     var rough = !(r.acc <= GPS_PIN_ROUGH_M);
     if (!at.inside) {
       gpsPinShow(where, 'You\'re ' + GeoFit.formatDistance(at.outsideMetres) + ' ' + at.bearing + ' of the area this image covers.' +
         (rough ? ' That is a rough reading, ' + Locate.describe(r) + ', so try again in the open.' : ''), false, true);
+      gpsPinAskNear(where, imgId, model, r, poiId, false);
       return;
     }
     gpsPinShow(where, '', false);
@@ -2721,6 +2759,7 @@ function gpsPinFind(where, imgId, onPin) {
     onPin({ img: imgId, x: fraction(at.x), y: fraction(at.y) }, gpsPinReading(r),
       (rough ? '📍 Pinned roughly where you\'re standing, ' : '📍 Pinned where you\'re standing, ') + Locate.describe(r) + '.' +
       (rough ? ' For a better pin, try again in the open.' : ''), rough);
+    gpsPinAskNear(where, imgId, model, r, poiId, true);
   }, function(err) {
     if (gpsPinRun !== run) return;
     gpsPinRun = null;
@@ -2728,10 +2767,71 @@ function gpsPinFind(where, imgId, onPin) {
   });
 }
 
+// Ask whether to use the closest point of interest on image imgId instead, if
+// reading r is close enough to one. `pinned` is false when the reading fell
+// outside the image, so there is no pin to keep.
+function gpsPinAskNear(where, imgId, model, r, poiId, pinned) {
+  var pois = logPois.filter(function(p) { return p.id && p.loc && p.loc.img === imgId; });
+  var near = GeoFit.nearest(model, pois.map(function(p) { return p.loc; }), r.lat, r.lon);
+  if (!near || near.metres > GeoFit.nearRange(r.acc)) return;
+  var poi = pois[near.index], far = GeoFit.formatDistance(near.metres);
+  var text = document.getElementById(where + 'GpsAskText');
+  // With no pin placed the entry is still at poiId, so offering that one would
+  // change nothing. A placed pin has just replaced it, so offering it is the
+  // way back.
+  if (!text || (!pinned && poi.id === poiId)) return;
+  gpsPinAsk = { where: where, poi: poi };
+  gpsPinSay(text, pinned ? 'You\'re ' + far + ' from “' + poi.name + '”.'
+    : 'There\'s a point of interest on the image ' + far + ' from you: “' + poi.name + '”.');
+  document.getElementById(where + 'GpsAskUse').textContent = 'Use ' + poi.name;
+  document.getElementById(where + 'GpsAskKeep').textContent = pinned ? 'Keep my spot' : 'No thanks';
+  document.getElementById(where + 'GpsAskBtns').style.display = '';
+}
+
+// Take the question away. Returns what it was, or null.
+function gpsPinAskEnd() {
+  var ask = gpsPinAsk;
+  gpsPinAsk = null;
+  var text = ask && document.getElementById(ask.where + 'GpsAskText');
+  if (text) {
+    gpsPinSay(text, '');
+    document.getElementById(ask.where + 'GpsAskBtns').style.display = 'none';
+  }
+  return ask;
+}
+
+function gpsPinAskKeep() {
+  var ask = gpsPinAskEnd();
+  if (ask) document.getElementById(ask.where + 'GpsBtn').focus({ preventScroll: true });
+}
+
+function gpsPinAskUse() {
+  var ask = gpsPinAskEnd();
+  if (!ask) return;
+  var poi = ask.poi, text = '📍 Using “' + poi.name + '”.';
+  if (ask.where === 'form') {
+    usePoi(poi);
+    formDirty = true;
+    showFormError('');
+    gpsPinShow('form', '', false);
+    updateLocUI();
+    gpsPinSay(document.getElementById('locStatus'), text);
+  } else if (ask.where === 'loc') {
+    modalPoiId = poi.id;
+    locPlace({ img: poi.loc.img, x: poi.loc.x, y: poi.loc.y }, null);
+    gpsPinShow('loc', text, false);
+  } else {
+    quickPin = { loc: { img: poi.loc.img, x: poi.loc.x, y: poi.loc.y }, gps: null, poiId: poi.id };
+    gpsPinShow('quick', text, false);
+    renderQuickSheet();
+  }
+  document.getElementById(ask.where + 'GpsBtn').focus({ preventScroll: true });
+}
+
 function gpsPinForForm() {
   var to = gpsPinTarget(pendingLoc && pendingLoc.img);
   if (!to || savingEntry) return;
-  gpsPinFind('form', to.img, function(loc, gps, text, rough) {
+  gpsPinFind('form', to.img, pendingPoiId, function(loc, gps, text, rough) {
     pendingLoc = loc;
     pendingGps = gps;
     pendingPoiId = null;
@@ -2745,21 +2845,28 @@ function gpsPinForForm() {
 function gpsPinForModal() {
   var to = gpsPinTarget(locModalImgId);
   if (!to) return;
-  gpsPinFind('loc', to.img, function(loc, gps, text, rough) {
-    if (locModalImgId !== loc.img) {
-      locModalImgId = loc.img;
-      document.getElementById('locMapImg').src = '/property-images/' + propImgFile(loc.img);
-      locZoomReset();
-      gpsPinOffer('loc', loc.img);
-    }
-    modalLoc = loc;
-    modalGps = gps;
-    locDrawMark();
+  gpsPinFind('loc', to.img, modalPoiId || pendingPoiId, function(loc, gps, text, rough) {
+    modalPoiId = null;
+    locPlace(loc, gps);
     gpsPinShow('loc', text + ' Tap the map to adjust it.', false, rough);
-    var img = document.getElementById('locMapImg'), scroll = document.getElementById('locMapScroll');
-    scroll.scrollLeft = loc.x * img.clientWidth - scroll.clientWidth / 2;
-    scroll.scrollTop = loc.y * img.clientHeight - scroll.clientHeight / 2;
   });
+}
+
+// Mark a spot in the open picker and bring it into view, changing to its image
+// first if another one is shown.
+function locPlace(loc, gps) {
+  var img = document.getElementById('locMapImg'), scroll = document.getElementById('locMapScroll');
+  if (locModalImgId !== loc.img) {
+    locModalImgId = loc.img;
+    img.src = '/property-images/' + propImgFile(loc.img);
+    locZoomReset();
+    gpsPinOffer('loc', loc.img);
+  }
+  modalLoc = loc;
+  modalGps = gps;
+  locDrawMark();
+  scroll.scrollLeft = loc.x * img.clientWidth - scroll.clientWidth / 2;
+  scroll.scrollTop = loc.y * img.clientHeight - scroll.clientHeight / 2;
 }
 
 if (window.spaOnLeave) spaOnLeave(gpsPinStop);
@@ -2824,7 +2931,7 @@ function switchType() {
   // Census uses Route/Stand ID instead of a map location
   document.getElementById('locSection').style.display = (t === 'Census') ? 'none' : '';
   if (t === 'Census') {
-    if (gpsPinRun && gpsPinRun.where === 'form') gpsPinStop();
+    gpsPinStop();
     autoSelectCampaign();
   }
   // Purchases carry their own Cost field
@@ -3157,7 +3264,8 @@ async function removeFormPhoto(i) {
 // Entries saved here carry quick: true until they are next saved from the
 // full form, which puts an "Add details" prompt on their card.
 var quickType = '';
-var quickPin = null;       // where the owner is standing, if they asked for it: { loc, gps }
+var quickPin = null;       // where the owner is standing, if they asked for it: { loc, gps }, or
+                           // { loc, gps: null, poiId } once they chose the point of interest there
 var quickLoading = null;   // the photoSession whose photo is being read or uploaded
 var quickDoneTimer = null;
 
@@ -3309,8 +3417,8 @@ function renderQuickSheet() {
 function gpsPinForQuick() {
   var to = gpsPinTarget(currentPropId);
   if (!to || savingEntry) return;
-  quickPin = null;
-  gpsPinFind('quick', to.img, function(loc, gps, text, rough) {
+  quickPin = null; // so the sheet is at no point of interest from here on
+  gpsPinFind('quick', to.img, null, function(loc, gps, text, rough) {
     quickPin = { loc: loc, gps: gps };
     gpsPinShow('quick', text, false, rough);
     renderQuickSheet();
@@ -3319,6 +3427,7 @@ function gpsPinForQuick() {
 }
 
 function removeQuickPin() {
+  gpsPinStop();
   quickPin = null;
   gpsPinShow('quick', 'Location removed.', false);
   renderQuickSheet();
@@ -3363,6 +3472,7 @@ function quickToForm() {
   if (pin) {
     pendingLoc = pin.loc;
     pendingGps = pin.gps;
+    pendingPoiId = pin.poiId || null;
     updateLocUI();
   }
   var typeSel = document.getElementById('fType');
@@ -3382,7 +3492,7 @@ function quickEntryRecord(type, photos, pin) {
     photos: photos,
     loc: pin ? pin.loc : null,
     gps: pin ? pin.gps : null,
-    poiId: '',
+    poiId: (pin && pin.poiId) || '',
     moon: MOON_TYPES[type] ? moonPhaseIndex(new Date(today + 'T12:00:00')) : null,
     cost: '',
     quick: true

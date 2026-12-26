@@ -44,7 +44,7 @@
           text: 'Pick the entry type that matches the work — each has its own fields, and each feeds the right place downstream.',
           chips: ['🎯 Harvest', '👀 Sighting', '🌳 Practices', '📊 Census', '🌧️ Rainfall', '🔧 Maintenance', '🛒 Purchase'] },
         { icon: '📷', title: 'Capture the proof',
-          text: 'Photos, a pinned spot on the map, and an optional dollar cost turn a note into documentation an appraiser respects. Out on the property, 📍 Use my location drops the pin where you’re standing.',
+          text: 'Photos, a pinned spot on the map, and an optional dollar cost turn a note into documentation an appraiser respects. Out on the property, 📍 Use my location drops the pin where you’re standing, and near a saved point of interest it offers to use that instead.',
           points: ['Photos print inside the annual report', 'Pins power the Property Map', 'Costs roll up into your investment totals'],
           chips: ['📍 Set Location', '📷 Add Photo', 'Cost ($)'] },
         { icon: '🔗', title: 'Where entries flow',

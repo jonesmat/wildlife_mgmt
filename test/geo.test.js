@@ -289,6 +289,40 @@ test('accuracyFraction is a share of the width', () => {
   for (const v of [NaN, Infinity, null, undefined]) assert.equal(G.accuracyFraction(model, v), 0);
 });
 
+test('nearest finds the closest spot on a turned image', () => {
+  const t = truth({ aspect: 1.7, rotation: 37 });
+  const { model } = G.fit(SPOTS.map(([x, y]) => t.point(x, y)), t.aspect);
+  const spots = [{ x: 0.2, y: 0.2 }, { x: 0.5, y: 0.51 }, { x: 0.52, y: 0.5 }, { x: 0.8, y: 0.8 }];
+  const here = t.ground(0.5, 0.5);
+  // Spot 1 is 1% of the height away (14 m), spot 2 is 2% of the width (48 m).
+  const got = G.nearest(model, spots, here.lat, here.lon);
+  assert.equal(got.index, 1);
+  assert.equal(got.metres, G.distance(G.toGround(model, 0.5, 0.51), here));
+  near(got.metres, 0.01 * t.width / t.aspect, 0.5);
+  assert.equal(G.nearest(model, [spots[3], spots[0], spots[2]], here.lat, here.lon).index, 2);
+  assert.equal(G.nearest(model, [spots[0], spots[1], { ...spots[1] }], here.lat, here.lon).index, 1, 'the first of a tie');
+
+  const outside = t.ground(0.5, 1.01);
+  const edge = G.nearest(model, [{ x: 0.5, y: 1 }], outside.lat, outside.lon);
+  near(edge.metres, 0.01 * t.width / t.aspect, 0.5, 'a reading off the image');
+});
+
+test('nearest ignores spots it cannot use', () => {
+  const t = truth();
+  const { model } = G.fit(SPOTS.map(([x, y]) => t.point(x, y)), t.aspect);
+  const here = t.ground(0, 0);
+  const bad = [null, undefined, {}, 'x', { x: NaN, y: 0 }, { x: 0, y: Infinity }, { x: '0', y: 0 }, { x: -0.01, y: 0 }, { x: 0, y: 1.01 }];
+  for (const spots of [[], undefined, null, bad]) assert.equal(G.nearest(model, spots, here.lat, here.lon), null);
+  assert.equal(G.nearest(model, [...bad, { x: 0.9, y: 0.9 }], here.lat, here.lon).index, bad.length, 'index is into the list given');
+  assert.equal(G.nearest(model, [{ x: 0, y: 0 }], NaN, here.lon), null);
+});
+
+test('nearRange grows with a rougher reading, up to a point', () => {
+  assert.deepEqual([G.NEAR_MIN_M, G.NEAR_MAX_M, G.NEAR_DEFAULT_M], [30, 100, 30]);
+  for (const acc of [undefined, null, NaN, Infinity, -5, 0, '45']) assert.equal(G.nearRange(acc), G.NEAR_DEFAULT_M, String(acc));
+  assert.deepEqual([5, 30, 45, 100, 400].map(G.nearRange), [G.NEAR_MIN_M, 30, 45, 100, G.NEAR_MAX_M]);
+});
+
 test('status sums up what is stored', () => {
   const t = truth();
   const a = t.point(0.1, 0.1), b = t.point(0.9, 0.9);
