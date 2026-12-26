@@ -22,6 +22,7 @@ estimates.
 | 3 | Year-by-year compliance history | S | 0 |
 | 4 | Field capture on a phone | M–L | 0 (4c also needs Settings work) |
 | 5 | Overview map page in the report | S–M | none |
+| 6 | Map zooming on desktop and phone | S–M | none (helps 4c) |
 
 Milestones 3 and 5 are small and independent; either can be pulled forward
 whenever a short piece of work is wanted. Milestone 4 is three separable
@@ -224,6 +225,40 @@ existing use of property images.
 **Done when.** The page prints legibly in black and white as well as colour,
 shows only entries included in the report, and is left out when the property
 has no image or the year has no pinned entries.
+
+---
+
+## Milestone 6: Map zooming on desktop and phone
+
+**Why.** Placing or finding a pin means working on an aerial photo of the
+whole property, where a feeder or a gully is a few pixels wide. Zooming is
+uneven today:
+
+- The entry location picker (Activity Log) zooms only with its + and −
+  buttons, in fixed steps up to 6×, and the photo starts fitted to 65% of the
+  window height, so it is small on a wide screen and tiny on a phone.
+- The Map page has no zoom at all.
+- The realignment step in Settings has its own 1×, 2× and 4× buttons.
+
+**What.** One shared zoom-and-pan behaviour for all three.
+
+- *Desktop widths.* Wheel or trackpad zooms toward the cursor; drag pans;
+  double-click zooms in; + and − keys work; the photo uses the space a wide
+  window has.
+- *Phone widths.* Pinch zooms toward the fingers; one finger pans without
+  dropping a pin by accident (a tap places it, a drag does not); the buttons
+  are large enough to hit; the page behind does not scroll or zoom instead.
+- Pins and labels keep their on-screen size while the photo scales, and the
+  zoom level and position survive placing a pin.
+
+**Done when.** On a desktop window and on a phone, a pin can be placed within
+a few metres' worth of pixels on a full-property photo without using the
+buttons, and the Map page can be zoomed and panned the same way.
+
+**Open questions.**
+- Which map bothers you most: the entry picker, the Map page, or both?
+- Should a phone open the picker already zoomed in around the last pin
+  placed, since consecutive entries are often in the same area?
 
 ---
 
