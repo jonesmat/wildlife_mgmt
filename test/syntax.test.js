@@ -14,8 +14,10 @@ const DATA = ['application/json', 'application/ld+json', 'importmap', 'speculati
 // The inline scripts of a page: [{ code, line }], `line` being where it starts.
 function inlineScripts(html) {
   const out = [];
-  // HTML comments are matched too, so a commented-out script is skipped.
-  const re = /<!--[\s\S]*?-->|<script\b((?:"[^"]*"|'[^']*'|[^'">])*)>([\s\S]*?)<\/script\s*>/gi;
+  // HTML comments are matched too, so a commented-out script is skipped. End
+  // tags are matched the way a browser reads them: `--!>` also closes a
+  // comment, and `</script` may be followed by anything up to the next `>`.
+  const re = /<!--[\s\S]*?--!?>|<script\b((?:"[^"]*"|'[^']*'|[^'">])*)>([\s\S]*?)<\/script\b[^>]*>/gi;
   for (let m; (m = re.exec(html));) {
     if (m[1] === undefined || /\ssrc\s*=/i.test(m[1])) continue;
     const type = (/\stype\s*=\s*["']?([^"'\s>]*)/i.exec(m[1]) || [])[1] || '';
@@ -73,8 +75,9 @@ test('the inline script finder sees every page script', () => {
   assert.ok(pages.filter((p) => p.scripts.length).length >= 10);
   assert.deepEqual(inlineScripts(
     '<script src="/a.js"></script>\n<!-- <script>no</script> -->\n<script type="application/json">{}</script>\n' +
-    '<script data-x="a>b">one</script>\n<SCRIPT type="text/javascript">two</SCRIPT>'),
-    [{ code: 'one', line: 4 }, { code: 'two', line: 5 }]);
+    '<script data-x="a>b">one</script>\n<SCRIPT type="text/javascript">two</SCRIPT>\n' +
+    '<!-- <script>no</script> --!>\n<script>three</script\t\n bar>\n<script>four</script>'),
+    [{ code: 'one', line: 4 }, { code: 'two', line: 5 }, { code: 'three', line: 7 }, { code: 'four', line: 9 }]);
 });
 
 test('the realm rule check finds top-level declarations and only those', () => {
