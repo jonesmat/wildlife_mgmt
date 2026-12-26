@@ -89,7 +89,7 @@
           text: 'The panel at the top lists what is missing — owner details, practices with nothing behind them, unmet targets — with a link to fix each. It checks the paperwork; it can’t judge whether a practice met the required level.',
           chips: ['Problem', 'Note', 'Go to Part II'] },
         { icon: '📎', title: 'Evidence attached',
-          text: 'The year’s log entries are listed at the bottom and embedded in the printed PDF, photos included. Untick any entry you’d rather leave out.',
+          text: 'The year’s log entries are listed at the bottom and embedded in the printed PDF, photos included. Untick any entry you’d rather leave out. Tick the map in Part V to add a page showing where on the property the year’s entries were logged.',
           chips: ['Include in report ☑'] },
         { icon: '🖨️', title: 'Matches the official form',
           text: 'The parts mirror TPWD’s PWD 888, so the printed PDF is exactly what your county appraisal district expects.' }

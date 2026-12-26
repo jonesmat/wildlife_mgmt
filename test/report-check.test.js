@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const practices = require('../public/practices.js');
 const { check, partLabel, SCOPE_NOTE } = require('../public/report-check.js');
+const ReportMap = require('../public/report-map.js');
 const { PUBLIC, createBrowser, plain } = require('./harness');
 
 const { PRACTICES, PRACTICE_PLAN_KEYS } = practices;
@@ -466,6 +467,41 @@ test('without an Activity Log only the form is checked', async () => {
     assert.deepEqual(run({ ...(await clean()), log }), []);
     assert.deepEqual(ids({ ...(await blank()), log }), ['owner-missing', 'too-few-practices']);
   }
+});
+
+test('a ticked map that would be left out is a note, and says why', async () => {
+  const input = await clean();
+  const image = { id: 'a', filename: 'a.jpg' };
+  const data = { log: input.log, propertyImages: [] };
+  const withMap = () => ({ ...input, map: ReportMap.forReport(data, input.report, YEAR) });
+  assert.deepEqual(run(withMap()), [], 'not ticked');
+  input.report.overviewMap = true;
+  assert.deepEqual(run(withMap()), [{
+    id: 'map-left-out', group: 'evidence', level: 'note',
+    text: 'The map of the year’s activity is ticked in Part V, but it will be left out of the PDF: the property has no image. Add one in Settings.',
+    target: { type: 'section', id: 'supplemental' }
+  }]);
+  data.propertyImages = [image];
+  assert.match(find(withMap(), 'map-left-out').text, /left out of the PDF: no log entry in this report has a location\.$/);
+  input.log[0].loc = { img: 'a', x: 0.5, y: 0.5 };
+  assert.deepEqual(run(withMap()), [], 'it prints');
+  input.report.overviewMap = false;
+  data.propertyImages = [];
+  assert.deepEqual(run(withMap()), []);
+  assert.equal(partLabel('supplemental'), 'Part V');
+});
+
+test('without the map summary the map is not checked', async () => {
+  const input = await clean();
+  input.report.overviewMap = true;
+  for (const map of [undefined, null, {}, 'x', { reason: '' }]) assert.deepEqual(run({ ...input, map }), []);
+});
+
+test('the map note points at the section that holds its tick box', () => {
+  const html = fs.readFileSync(path.join(PUBLIC, 'report.html'), 'utf8');
+  const section = html.split('<div class="section" id="supplemental">')[1].split('<div class="section"')[0];
+  assert.match(section, /<input type="checkbox"[^>]* data-path="overviewMap"/);
+  assert.equal(html.split('data-path="overviewMap"').length, 2);
 });
 
 test('malformed input does not throw', async () => {

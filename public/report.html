@@ -17,6 +17,7 @@
 <script src="/practices.js"></script>
 <script src="/targets.js"></script>
 <script src="/report-check.js"></script>
+<script src="/report-map.js"></script>
 <script src="/check-panel.js"></script>
 <link rel="stylesheet" href="/form-shared.css">
 <script src="/google-sync.js"></script>
@@ -115,6 +116,8 @@
         <label>Supplemental information</label>
         <textarea data-path="supplementalNotes" rows="5" placeholder="e.g. Spotlight survey data sheets attached; receipts for protein feed and feeder parts attached; TPWD biologist site visit notes from March included."></textarea>
       </div>
+      <label class="checkbox-item"><input type="checkbox" id="overviewMap" data-path="overviewMap" onchange="updateMapStatus()"> Include a map of the year's activity</label>
+      <div id="mapStatus" aria-live="polite" style="font-size:0.82rem;color:#666;margin:4px 0 0 21px">Loading...</div>
     </div>
 
     <!-- Activity Log Entries -->
@@ -178,6 +181,7 @@ var checkLog = null;  // the whole Activity Log, for the report check; null unti
 var checkTargets = null; // the plan's yearly targets, for the report check; null until they have loaded
 var propImages = [];
 var allRoutes = [];
+var mapImages = null; // the property images as /api/property-images gives them; null until they and the routes have loaded
 
 function routeById(id) {
   for (var i = 0; i < allRoutes.length; i++) {
@@ -307,7 +311,8 @@ function openPdf() {
 function runCheck() {
   // Also called when a save or a load finishes, by when the page may be gone.
   if (!reportLoaded || !document.getElementById('checkBody')) return [];
-  const findings = ReportCheck.check({ report: reportData, plan: checkPlan, log: checkLog, targets: checkTargets, year: year });
+  updateMapStatus();
+  const findings = ReportCheck.check({ report: reportData, plan: checkPlan, log: checkLog, targets: checkTargets, year: year, map: activityMap() });
   checkPanel.show(findings);
   return findings;
 }
@@ -318,6 +323,41 @@ function checkMissing() {
   if (!checkLog) missing.push('The Activity Log has not loaded, so these checks could not run. If this stays here, reload the page.');
   if (!checkTargets) missing.push('Your yearly targets have not loaded, so they were not checked. If this stays here, reload the page.');
   return missing;
+}
+
+// ── The map of the year's activity ──
+// What the printed report would show (see report-map.js), or null while what it
+// is made from has not loaded.
+function activityMap() {
+  if (!checkLog || !mapImages) return null;
+  return ReportMap.build({
+    log: checkLog, year: year, excludedLogIds: reportData.excludedLogIds,
+    propertyImages: mapImages.images, currentPropertyImageId: mapImages.currentId, routes: allRoutes
+  });
+}
+
+// Say under the tick box what the PDF will hold, or would if it were ticked.
+function updateMapStatus() {
+  const el = document.getElementById('mapStatus');
+  if (!el) return; // the page may have been left
+  const map = activityMap();
+  if (!map) {
+    el.textContent = 'The Activity Log and the property images have not loaded, so what would be printed is not known. If this stays here, reload the page.';
+  } else if (map.reason === 'no-image') {
+    const link = document.createElement('a');
+    link.href = '/settings#property';
+    link.textContent = 'Add one in Settings.';
+    el.replaceChildren('Nothing to print: the property has no image. ', link);
+  } else if (map.reason === 'no-pins') {
+    el.textContent = 'Nothing to print yet: no entry in this report has a location.';
+  } else {
+    const routes = map.maps.reduce(function(n, m) { return n + m.routes.length; }, 0);
+    const what = [];
+    if (map.pinned) what.push(map.pinned + (map.pinned === 1 ? ' pinned entry' : ' pinned entries'));
+    if (routes) what.push(routes + (routes === 1 ? ' census route' : ' census routes'));
+    el.textContent = what.join(' and ') + ' on ' + map.maps.length + (map.maps.length === 1 ? ' map ' : ' maps ') +
+      (document.getElementById('overviewMap').checked ? 'will' : 'would') + ' be printed.';
+  }
 }
 
 // ── Update report from Activity Log ──
@@ -586,6 +626,7 @@ async function loadLogEntries() {
     var pi = await (await fetch('/api/property-images')).json();
     propImages = pi.images || [];
     allRoutes = await (await fetch('/api/routes')).json();
+    if (Array.isArray(pi.images) && Array.isArray(allRoutes)) mapImages = pi;
   } catch (err) { /* maps just won't render */ }
   var entries = await (await fetch('/api/log')).json();
   if (Array.isArray(entries)) checkLog = entries;
@@ -733,6 +774,7 @@ function updateIncludeCount() {
   var included = total - ALL_LOG_ENTRIES.filter(function(e) { return excluded.indexOf(e.id) !== -1; }).length;
   var el = document.getElementById('logIncludeCount');
   if (el) el.textContent = included + ' of ' + total + ' entries included in report';
+  updateMapStatus();
 }
 
 function entryTitle(e) {
