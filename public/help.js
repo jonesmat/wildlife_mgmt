@@ -73,7 +73,7 @@
           text: 'Under the qualifying activities you can set your own targets for each practice — three spotlight counts, feeders filled every month. The home page and the report check then show how far along the year is. They are not printed on the PWD 885.',
           chips: ['3 entries', 'Aug 1 – Oct 15'] },
         { icon: '🖨️', title: 'Print and reuse',
-          text: 'The plan produces the printable PWD 885 PDF, and your owner details flow into every Annual Report so you never retype them.',
+          text: 'The plan produces the printable PWD 885 PDF, and your owner details flow into every Annual Report so you never retype them. “Check this plan” at the top of the page lists what is still missing before you file it.',
           chips: ['🖨️ Generate PDF'] }
       ]
     },

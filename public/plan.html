@@ -17,6 +17,8 @@
 <script src="/practices.js"></script>
 <script src="/targets.js"></script>
 <script src="/dialog.js"></script>
+<script src="/plan-check.js"></script>
+<script src="/check-panel.js"></script>
 <link rel="stylesheet" href="/form-shared.css">
 <script src="/google-sync.js"></script>
 <script src="/spa.js"></script>
@@ -61,7 +63,8 @@
 <div class="layout">
   <nav class="sidebar" id="sidebar">
     <div class="sidebar-section">Plan</div>
-    <div class="sidebar-item active" data-target="owner" onclick="navTo('owner')">I. Owner Information</div>
+    <div class="sidebar-item active" data-target="check" onclick="navTo('check')">Check this plan <span class="check-count" id="checkCount"></span></div>
+    <div class="sidebar-item" data-target="owner" onclick="navTo('owner')">I. Owner Information</div>
     <div class="sidebar-item" data-target="property" onclick="navTo('property')">II. Property Description</div>
     <div class="sidebar-item" data-target="species" onclick="navTo('species')">III. Target Species</div>
     <div class="sidebar-item" data-target="goals" onclick="navTo('goals')">IV. Goals &amp; Objectives</div>
@@ -80,6 +83,13 @@
   </nav>
 
   <main class="main" id="mainContent">
+    <!-- What is missing from this plan (rules in plan-check.js, display in check-panel.js) -->
+    <div class="section" id="check">
+      <div class="section-title">Check this plan</div>
+      <div class="hint-block" id="checkScope"></div>
+      <div id="checkBody"><div class="check-line">Loading...</div></div>
+    </div>
+
     <!-- I. Owner Information -->
     <div class="section" id="owner">
       <div class="section-title">Part I. Owner Information</div>
@@ -294,11 +304,30 @@ var appData = {};
 var planLoaded = false;
 var planAutoSave = null;
 
+// The plan's section ids (anything not listed is one of Part VIII's) → what
+// the check's buttons call them.
+var PLAN_PARTS = {
+  owner: 'Part I', property: 'Part II', species: 'Part III', goals: 'Part IV',
+  qualifying: 'Part V', deer: 'Part VI', association: 'Part VII'
+};
+var checkPanel = CheckPanel.create({
+  scopeNote: PlanCheck.SCOPE_NOTE,
+  groups: [
+    ['form', 'Is the form filled in?'],
+    ['activities', 'Does Part VIII match the practices you ticked?']
+  ],
+  goLabel: id => 'Go to ' + (PLAN_PARTS[id] || 'Part VIII'),
+  goTo: navTo,
+  print: () => window.open('/plan-print', '_blank'),
+  keyboard: true
+});
+
 async function init() {
   const res = await fetch('/api/data');
   if (!res.ok) {
     // Never treat an error payload as the plan — the next save would write it back.
     document.getElementById('savedIndicator').textContent = 'Could not load the plan — reload the page';
+    checkPanel.message('The plan could not be loaded, so it was not checked.');
     return;
   }
   appData = await res.json();
@@ -308,6 +337,11 @@ async function init() {
   // back over the saved values.
   renderActivities('activities', appData.activities);
   populateForm(appData);
+  runCheck();
+  // The findings just pushed everything below them down, so a link to a section
+  // (the home page has one to Yearly targets) has to find its place again.
+  const linked = location.hash && document.getElementById(location.hash.slice(1));
+  if (linked) linked.scrollIntoView();
   setupHighFence();
   setupAutoSave();
   setupScrollSpy();
@@ -380,17 +414,28 @@ async function saveData() {
   // The page may have been left while the save was in flight.
   const ind = document.getElementById('savedIndicator');
   if (!ind) return;
+  if (ok) runCheck();
   ind.textContent = ok ? 'Saved' : 'Save failed — try again';
   ind.style.color = ok ? '' : '#ffd2d2';
   if (ok) setTimeout(() => { if (ind.textContent === 'Saved') ind.textContent = ''; }, 2000);
 }
 
+// Check the plan as last read from the form (saveData does that), show the
+// result in the panel, and return the findings.
+function runCheck() {
+  if (!planLoaded) return [];
+  const findings = PlanCheck.check({ plan: appData.plan, activities: appData.activities });
+  checkPanel.show(findings);
+  return findings;
+}
+
 // Save first so the PDF never misses the field that was just edited. The
 // window opens in the same click (no await) so popup blockers allow it; the
-// print page's read queues behind the save.
+// print page's read queues behind the save. When the check finds problems they
+// are shown first, and the PDF opens from the dialog's own button instead.
 function openPlanPdf() {
-  saveData();
-  window.open('/plan-print', '_blank');
+  saveData(); // reads the form before its first await, so the check sees it too
+  checkPanel.print(runCheck());
 }
 
 function setupHighFence() {
@@ -430,11 +475,18 @@ function setActiveNav(id) {
 }
 
 function setupScrollSpy() {
-  const sections = document.querySelectorAll('.section[id]');
+  const sections = Array.from(document.querySelectorAll('.section[id]'));
+  // Several sections can sit in the band at once, and one can leave it without
+  // another entering (the check panel grows and shrinks as the plan is filled
+  // in), so keep track of them all and highlight the first in page order.
+  const inBand = new Set();
   const observer = new IntersectionObserver((entries) => {
     entries.forEach(entry => {
-      if (entry.isIntersecting) setActiveNav(entry.target.id);
+      if (entry.isIntersecting) inBand.add(entry.target.id);
+      else inBand.delete(entry.target.id);
     });
+    const first = sections.find(s => inBand.has(s.id));
+    if (first) setActiveNav(first.id);
   }, { rootMargin: '-20% 0px -70% 0px' });
   sections.forEach(s => observer.observe(s));
 }
