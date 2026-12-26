@@ -5,6 +5,7 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <script src="/store.js"></script>
 <script src="/ui.js"></script>
+<script src="/practices.js"></script>
 <link rel="stylesheet" href="/print-shared.css">
 <style>
 /* Magazine-style annual summary — warmer than the TPWD form templates */
@@ -94,16 +95,6 @@ function yearFromPath() {
   return m ? m[1] : String(new Date().getFullYear());
 }
 
-var PRACTICES = [
-  'Habitat Control', 'Erosion Control', 'Predator Control',
-  'Census', 'Supplemental Water', 'Supplemental Food', 'Supplemental Shelter'
-];
-var PRACTICE_SHORT = {
-  'Habitat Control': 'Habitat', 'Erosion Control': 'Erosion', 'Predator Control': 'Predator',
-  'Census': 'Census', 'Supplemental Water': 'Water', 'Supplemental Food': 'Food',
-  'Supplemental Shelter': 'Shelter'
-};
-
 function entryTitle(e) {
   if (e.type === 'General') return e.name || e['f-name'] || 'Note';
   if (window.PRACTICE_FIELDS[e.type]) return window.practiceTitle(e);
@@ -130,7 +121,7 @@ async function init() {
   try { log = await (await fetch('/api/log')).json(); } catch (e) { /* empty log */ }
 
   var entries = log.filter(function(e) {
-    return e.datetime && e.datetime.slice(0, 4) === year;
+    return Practices.entryInYear(e, year);
   }).sort(function(a, b) { return a.datetime < b.datetime ? -1 : 1; });
 
   var owner = (data.plan && data.plan.owner) || {};
@@ -139,8 +130,6 @@ async function init() {
   // ── Year in numbers ──
   var acres = 0, activities = 0, censuses = 0, predators = 0, sightings = 0,
       harvests = 0, photos = 0, rain = 0, invested = 0;
-  var practiceCounts = {};
-  PRACTICES.forEach(function(p) { practiceCounts[p] = 0; });
   entries.forEach(function(e) {
     photos += (e.photos || []).length;
     invested += (parseFloat(e['pu-cost']) || 0) + (parseFloat(e.cost) || 0);
@@ -154,10 +143,6 @@ async function init() {
     if (e.type === 'Sighting') sightings++;
     if (e.type === 'Harvest') harvests++;
     if (e.type === 'Rainfall') rain += parseFloat(e['rf-inches']) || 0;
-    if (practiceCounts[e.type] !== undefined) practiceCounts[e.type]++;
-    if (e.type === 'Activity' && practiceCounts[e['ac-category']] !== undefined) practiceCounts[e['ac-category']]++; // legacy
-    if (e.type === 'Purchase' && practiceCounts[e['pu-practice']] !== undefined) practiceCounts[e['pu-practice']]++;
-    if (e.type === 'Harvest') practiceCounts['Census']++;
   });
 
   var facts = [];
@@ -173,11 +158,12 @@ async function init() {
   if (photos) facts.push(fact(photos, 'photos taken'));
 
   // ── Qualifying practices ──
-  var covered = PRACTICES.filter(function(p) { return practiceCounts[p] > 0; }).length;
-  var chips = PRACTICES.map(function(p) {
-    var n = practiceCounts[p];
+  var evidence = Practices.practiceEvidence(log, year);
+  var covered = Practices.PRACTICES.filter(function(p) { return evidence[p].count > 0; }).length;
+  var chips = Practices.PRACTICES.map(function(p) {
+    var n = evidence[p].count;
     return '<span class="yb-chip' + (n ? ' done' : '') + '">' + (n ? '✓ ' : '') +
-      PRACTICE_SHORT[p] + (n ? ' · ' + n : '') + '</span>';
+      Practices.PRACTICE_SHORT[p] + (n ? ' · ' + n : '') + '</span>';
   }).join('');
 
   // ── Harvest table ──

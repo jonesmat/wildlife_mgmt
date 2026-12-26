@@ -857,7 +857,9 @@
   }
 
   function importArchive(archive) {
-    return fetch('/api/import', {
+    // background=1: a sync download is not the user's own save, so it must not
+    // trigger the browser's keep-my-data prompt (see store.js)
+    return fetch('/api/import?background=1', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ archive: archive, mode: 'replace' })

@@ -8,6 +8,7 @@
 <script src="/theme.js"></script>
 <script src="/store.js"></script>
 <script src="/ui.js"></script>
+<script src="/practices.js"></script>
 <script src="/dialog.js"></script>
 <link rel="stylesheet" href="/form-shared.css">
 <style>
@@ -1786,23 +1787,13 @@ var ENTRY_MILESTONES = [10, 25, 50, 100, 250, 500, 1000];
 var ACRE_MILESTONES = [100, 250, 500, 1000, 2500];
 var PREDATOR_MILESTONES = [25, 50, 100, 250];
 
-var QUAL_PRACTICES = {
-  'Habitat Control': 1, 'Erosion Control': 1, 'Predator Control': 1, 'Census': 1,
-  'Supplemental Water': 1, 'Supplemental Food': 1, 'Supplemental Shelter': 1
-};
-
 // PRACTICE_TYPES, PRACTICE_FIELDS, PRACTICE_ACRES_FIELD and the practice
 // form/summary/title helpers live in store.js (window.*) so every page shares
 // one definition.
 
-function practicesCovered(list) {
-  var covered = {};
-  list.forEach(function(e) {
-    if (QUAL_PRACTICES[e.type]) covered[e.type] = 1;
-    if (e.type === 'Purchase' && QUAL_PRACTICES[e['pu-practice']]) covered[e['pu-practice']] = 1;
-    if (e.type === 'Harvest') covered['Census'] = 1;
-  });
-  return Object.keys(covered).length;
+function practicesCovered(list, year) {
+  var evidence = Practices.practiceEvidence(list, year);
+  return Practices.PRACTICES.filter(function(p) { return evidence[p].count > 0; }).length;
 }
 
 function sumAcres(list) {
@@ -1852,8 +1843,9 @@ function checkMilestones(prev, entry) {
   PREDATOR_MILESTONES.forEach(function(t) {
     if (predPrev < t && predNow >= t) msgs.push('🪤 ' + t + ' predators removed all-time — the nesting birds thank you!');
   });
-  if (practicesCovered(yearPrev) < 3 && practicesCovered(yearPrev.concat([entry])) >= 3) {
-    msgs.push('🏆 Qualified for ' + y + '! Three qualifying practices documented.');
+  if (practicesCovered(yearPrev, y) < 3 && practicesCovered(yearPrev.concat([entry]), y) >= 3) {
+    // Says what is documented, not that the owner qualifies (same rule as the home ring)
+    msgs.push('🏆 Three qualifying practices documented for ' + y + '.');
   }
   return msgs;
 }

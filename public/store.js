@@ -499,7 +499,9 @@
       return Promise.all(names.map(function(f) {
         var key = prefix + f.replace(/[\\/]/g, ''); // no path tricks
         if (skipExisting && existing[key]) return Promise.resolve();
-        return filePut(key, map[f], mimeFromName(f));
+        // Thumbnails are always JPEG bytes, whatever extension they inherit
+        // from the original (same as on upload)
+        return filePut(key, map[f], /^thumb-/.test(f) ? 'image/jpeg' : mimeFromName(f));
       }));
     });
   }
@@ -1205,6 +1207,47 @@
     return run;
   }
 
+  // ── Persistent storage ──
+  // Without this grant the browser may evict everything above when it runs low
+  // on space. Asked for after the first successful write rather than on page
+  // load, because some browsers show a permission prompt, and at most once per
+  // page session. Settings → Data Management shows the state and lets the user
+  // ask again. None of these promises ever reject.
+
+  function persistenceStatus() {
+    try {
+      var s = navigator.storage;
+      if (!s || !s.persisted || !s.persist) return Promise.resolve('unsupported');
+      return Promise.resolve(s.persisted()).then(
+        function(ok) { return ok ? 'persisted' : 'not-persisted'; },
+        function() { return 'unsupported'; }
+      );
+    } catch (e) { return Promise.resolve('unsupported'); }
+  }
+
+  function requestPersistence() {
+    return persistenceStatus().then(function(status) {
+      if (status !== 'not-persisted') return status;
+      return navigator.storage.persist().then(function(ok) {
+        return ok ? 'persisted' : 'not-persisted';
+      });
+    }).catch(function() { return 'not-persisted'; }).then(function(status) {
+      try {
+        window.dispatchEvent(new CustomEvent('wm-storage-persistence', { detail: status }));
+      } catch (e) { /* the event is only a refresh hint */ }
+      return status;
+    });
+  }
+
+  window.storagePersistence = { status: persistenceStatus, request: requestPersistence };
+
+  var persistenceAutoAsked = false;
+  function askPersistenceOnce() {
+    if (persistenceAutoAsked) return;
+    persistenceAutoAsked = true;
+    requestPersistence(); // fire-and-forget: the write must not wait for it
+  }
+
   var realFetch = window.fetch.bind(window);
   window.fetch = function(input, init) {
     var url = (typeof input === 'string') ? input : input.url;
@@ -1215,6 +1258,12 @@
       var method = ((init && init.method) || (typeof input !== 'string' && input.method) || 'GET').toUpperCase();
       return serialized(function() { return handleApi(method, pathname, init); }).catch(function(err) {
         return json({ error: String(err && err.message || err) }, 500);
+      }).then(function(res) {
+        // Every non-GET call that succeeds has changed data. Background writes
+        // (a sync download on page load) opt out with ?background=1, so a
+        // permission prompt only ever follows something the user did.
+        if (method !== 'GET' && res.ok && a.search.indexOf('background=1') < 0) askPersistenceOnce();
+        return res;
       });
     }
     return realFetch(input, init);

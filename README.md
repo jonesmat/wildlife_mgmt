@@ -168,3 +168,21 @@ both sides does it ask which version to keep.
 ## Stopping the App
 
 Press **Ctrl+C** in the terminal/command window, or close it.
+
+---
+
+## Tests
+
+After `npm install`, run `npm test` (Node.js 22 or newer). The tests also run
+on every pull request, along with the production build.
+
+They cover the data layer — the local data API, migrations of older data,
+backup export and import, the Google Drive sync merge — plus the shared
+practice-evidence and formatting helpers. They also check that every script in
+`public/` parses and that no page declares a top-level `let`, `const` or
+`class`, which would break moving between pages.
+
+The app's scripts are plain `<script>` files rather than modules, so
+`test/harness.js` loads the real files from `public/` into a fresh, minimal
+browser-like context with an in-memory IndexedDB and no network. Tests live in
+`test/*.test.js`.
