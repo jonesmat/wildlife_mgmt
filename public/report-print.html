@@ -5,6 +5,9 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <script src="/store.js"></script>
 <script src="/ui.js"></script>
+<script src="/practices.js"></script>
+<script src="/report-check.js"></script>
+<script src="/report-map.js"></script>
 <link rel="stylesheet" href="/print-shared.css">
 </head><body>
 <div class="print-btn-bar no-print">
@@ -163,6 +166,110 @@ function renderLogEntries(entries, propertyImages, routes) {
   }).join('');
 }
 
+// ── The map of the year's activity (what goes on it: report-map.js) ──
+
+// One marker. Drawn as SVG because browsers leave CSS backgrounds out of a
+// printout unless asked. The bold digit identifies it; the ring's colour only
+// repeats that. `count` is written beside it, `away` ({x, y}, a unit vector)
+// saying on which side.
+function mapMarker(code, count, away) {
+  return '<svg class="map-marker" viewBox="0 0 32 32">' +
+    '<circle cx="16" cy="16" r="15" fill="#fff" stroke="#111" stroke-width="1.6"/>' +
+    '<circle cx="16" cy="16" r="12.6" fill="none" stroke="' + ReportMap.COLORS[code] + '" stroke-width="3.2"/>' +
+    '<text x="16" y="22.4" font-size="18">' + esc(code) + '</text>' +
+    (count > 1 ? '<text class="map-count" x="' + (16 + away.x * 28) + '" y="' + (21 + away.y * 24) + '" font-size="15">×' + count + '</text>' : '') +
+  '</svg>';
+}
+
+// The markers, those that share a spot spread evenly around it so that none
+// hides another.
+function mapMarkers(markers) {
+  var STEP = 17; // pt between the centres of neighbours; a marker is 16pt wide
+  var spots = {};
+  markers.forEach(function(m) {
+    var key = m.x + ',' + m.y;
+    (spots[key] = spots[key] || []).push(m);
+  });
+  return Object.keys(spots).map(function(key) {
+    var spot = spots[key], n = spot.length;
+    var radius = n > 1 ? STEP / (2 * Math.sin(Math.PI / n)) : 0;
+    function at(m, dx, dy, html) {
+      return '<span class="map-at" style="left:calc(' + (m.x * 100).toFixed(2) + '% + ' + dx.toFixed(1) + 'pt);' +
+        'top:calc(' + (m.y * 100).toFixed(2) + '% + ' + dy.toFixed(1) + 'pt)">' + html + '</span>';
+    }
+    return (n > 1 ? at(spot[0], 0, 0, '<svg class="map-dot" viewBox="0 0 8 8"><circle cx="4" cy="4" r="3" fill="#111" stroke="#fff"/></svg>') : '') +
+      spot.map(function(m, i) {
+        // Two sit left and right of the spot; more start at the top
+        var angle = 2 * Math.PI * i / n - (n === 2 ? Math.PI : Math.PI / 2);
+        var away = n > 1 ? { x: Math.cos(angle), y: Math.sin(angle) } : { x: 0, y: 1 };
+        return at(m, away.x * radius, away.y * radius, mapMarker(m.code, m.count, away));
+      }).join('');
+  }).join('');
+}
+
+// A route's line: dark dashes on white, to show on light and dark imagery alike.
+function mapLine(points) {
+  return ['map-casing', 'map-route'].map(function(cls) {
+    return '<polyline class="' + cls + '" points="' + points + '"/>';
+  }).join('');
+}
+
+function mapRoutes(routes) {
+  if (!routes.length) return '';
+  return '<svg class="map-lines" viewBox="0 0 100 100" preserveAspectRatio="none">' +
+    routes.map(function(r) {
+      return mapLine(r.points.map(function(p) { return (p.x * 100) + ',' + (p.y * 100); }).join(' '));
+    }).join('') + '</svg>' +
+    // Its letter, half-way along
+    routes.map(function(r) {
+      var i = Math.floor((r.points.length - 1) / 2), a = r.points[i], b = r.points[i + 1] || a;
+      return '<span class="map-at map-tag" style="left:' + ((a.x + b.x) * 50).toFixed(2) + '%;top:' +
+        ((a.y + b.y) * 50).toFixed(2) + '%">' + r.code + '</span>';
+    }).join('');
+}
+
+function entryWord(n) { return n === 1 ? ' entry' : ' entries'; }
+
+// How much of the report this map shows, and what it leaves out.
+function mapScope(map, plan) {
+  var total = plan.pinned + plan.unpinned, elsewhere = plan.pinned - map.pinned;
+  var one = map.pinned === 1;
+  var line = map.pinned + ' of ' + total + entryWord(total) + ' in this report ' + (plan.maps.length === 1 ?
+    (one ? 'has a location and is shown' : 'have a location and are shown') :
+    (one ? 'is' : 'are') + ' pinned on this map');
+  if (elsewhere) line += '; ' + elsewhere + (elsewhere === 1 ? ' is' : ' are') + (plan.maps.length > 2 ? ' on other maps' : ' on the other map');
+  if (plan.unpinned) line += '; ' + plan.unpinned + (plan.unpinned === 1 ? ' has' : ' have') + ' no location';
+  if (plan.routed) {
+    line += ' (' + (plan.routed === plan.unpinned ? '' : plan.routed + ' of them ') +
+      (plan.routed === 1 ? 'a census entry shown by its route' : 'census entries shown by their routes') + ')';
+  }
+  return line + '. Each entry’s details, and its own map if it has a location, follow in the Activity Log.';
+}
+
+// One page per property image that has something to show.
+function renderActivityMaps(plan, year) {
+  return plan.maps.map(function(map, i) {
+    return '<div class="page map-page">' +
+      '<div class="section-head">Activity Map — ' + esc(year) + '</div>' +
+      '<div style="font-size:9pt;margin-bottom:6pt">Where the entries in this report were logged. The numbers are those of the practice headings in Part IV.' +
+        (plan.maps.length > 1 ? '<br><strong>Map ' + (i + 1) + ' of ' + plan.maps.length + ':</strong> ' + esc(map.name) : '') + '</div>' +
+      '<div class="map-frame"><img src="/property-images/' + esc(map.file) + '" alt="Property map">' +
+        mapRoutes(map.routes) + mapMarkers(map.markers) + '</div>' +
+      '<div class="map-legend">' +
+        map.legend.map(function(g) {
+          return '<div>' + mapMarker(g.code) + '<span><strong>' + esc(g.label) + '</strong> — ' +
+            g.entries + entryWord(g.entries) + ', ' + g.shown + ' on this map</span></div>';
+        }).join('') +
+        map.routes.map(function(r) {
+          return '<div><svg class="map-swatch" viewBox="0 0 36 10">' + mapLine('0,5 36,5') + '</svg><span class="map-tag">' + r.code + '</span>' +
+            '<span><strong>' + esc(r.name) + '</strong> — census route, ' + r.counts + entryWord(r.counts) + '</span></div>';
+        }).join('') +
+      '</div>' +
+      '<div style="font-size:8.5pt;margin-top:8pt">' + mapScope(map, plan) + '</div>' +
+    '</div>';
+  }).join('');
+}
+
 async function render() {
   const data = await (await fetch('/api/data')).json();
   const year = location.pathname.split('/').pop();
@@ -172,10 +279,7 @@ async function render() {
   const qa = reportData.qualifyingActivities || {};
   const assoc = reportData.association || {};
   const activities = reportData;
-  const excludedIds = (reportData.excludedLogIds || []);
-  const logEntries = (data.log || [])
-    .filter(function(e) { return e.datetime && e.datetime.startsWith(year); })
-    .filter(function(e) { return excludedIds.indexOf(e.id) === -1; })
+  const logEntries = ReportMap.includedEntries(data.log, year, reportData.excludedLogIds)
     .sort(function(a, b) { return a.datetime < b.datetime ? -1 : 1; });
 
   // Per-type counts for the Supporting Documentation note
@@ -184,6 +288,12 @@ async function render() {
   const logStatsLine = Object.keys(logStats).sort().map(function(t) {
     return logStats[t] + ' ' + t;
   }).join(', ');
+
+  // The map of the year, when it is ticked in the editor and there is one
+  const mapPlan = ReportMap.forReport(data, reportData, year);
+  const maps = reportData.overviewMap === true ? mapPlan.maps.length : 0;
+  const attached = (maps ? (maps === 1 ? 'An Activity Map' : maps + ' Activity Maps') + ' and an' : 'An') +
+    ' Activity Log for ' + year + (maps ? ' follow' : ' follows') + ' this report';
 
   document.getElementById('root').outerHTML = `
 <div class="page">
@@ -225,7 +335,7 @@ async function render() {
   <div class="box" style="min-height:80pt">
     <div>Attach copies of supporting documentation such as receipts, maps, photos, etc. Use additional pages if necessary.</div>
     ${reportData.supplementalNotes ? '<div style="margin-top:6pt;font-size:9pt;white-space:pre-wrap">' + esc(reportData.supplementalNotes) + '</div>' : ''}
-    ${logEntries.length ? '<div style="margin-top:6pt;padding:5pt 8pt;background:#f0f4ee;border:0.5pt solid #b8c8b0;border-radius:3pt;font-size:9pt"><strong>Attached:</strong> An Activity Log for ' + esc(year) + ' follows this report — ' + logEntries.length + ' entr' + (logEntries.length === 1 ? 'y' : 'ies') + ' (' + esc(logStatsLine) + ') with photos and property locations.</div>' : ''}
+    ${logEntries.length ? '<div style="margin-top:6pt;padding:5pt 8pt;background:#f0f4ee;border:0.5pt solid #b8c8b0;border-radius:3pt;font-size:9pt"><strong>Attached:</strong> ' + esc(attached) + ' — ' + logEntries.length + ' entr' + (logEntries.length === 1 ? 'y' : 'ies') + ' (' + esc(logStatsLine) + ') with photos and property locations.</div>' : ''}
   </div>
 
   <div class="sig-area">
@@ -238,7 +348,7 @@ async function render() {
   <div class="footer-note">Texas Parks and Wildlife does not maintain the information collected through this form. This completed form is only provided to the County Tax Appraiser. Please inquire with your County Central Appraisal District on any local laws concerning any information collected through this form.</div>
   <div class="form-num">PWD 888-W7000 (07/08)</div>
 </div>
-
+${maps ? renderActivityMaps(mapPlan, year) : ''}
 <div class="page">
   <div class="section-head">Activity Log — ${esc(year)}</div>
   <div style="font-size:9pt;margin-bottom:6pt">Supporting documentation: entries recorded throughout the year. Photos and property locations are embedded below each entry.</div>

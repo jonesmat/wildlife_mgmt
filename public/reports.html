@@ -18,6 +18,7 @@
 <script src="/targets.js"></script>
 <script src="/dialog.js"></script>
 <script src="/report-check.js"></script>
+<script src="/report-map.js"></script>
 <script src="/check-panel.js"></script>
 <link rel="stylesheet" href="/form-shared.css">
 <style>
@@ -176,7 +177,8 @@ function printReport(year) {
   let findings = [];
   try {
     findings = ReportCheck.check({
-      report: report, plan: checkData.plan, log: checkData.log || [], targets: checkData.targets, year: year
+      report: report, plan: checkData.plan, log: checkData.log || [], targets: checkData.targets, year: year,
+      map: ReportMap.forReport(checkData, report, year)
     });
   } catch (e) { console.error(e); } // a failed check must not stop the printing
   reportDialog.print(findings, year);

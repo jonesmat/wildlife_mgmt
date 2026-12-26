@@ -56,7 +56,13 @@
   // What a section the findings point at is called: anything not named here is
   // one of Part IV's.
   function partLabel(id) {
-    return id === 'qualifying' ? 'Part II' : id === 'logEntries' ? 'log entries' : 'Part IV';
+    return id === 'qualifying' ? 'Part II' : id === 'supplemental' ? 'Part V' :
+      id === 'logEntries' ? 'log entries' : 'Part IV';
+  }
+
+  // What Part II of the form calls a practice.
+  function practiceLabel(practice) {
+    return Object.prototype.hasOwnProperty.call(FORM, practice) ? FORM[practice].label : practice;
   }
 
   function section(id) { return { type: 'section', id: id }; }
@@ -103,6 +109,8 @@
   //   year       the report's year
   //   targets    the owner's yearly targets (any years). When it isn't an array
   //              they are not checked: the caller must say so.
+  //   map        what ReportMap.build() (report-map.js) returns for this report.
+  //              Without it the map of the year is not checked.
   //   practices  practices.js's API (default: window.Practices)
   //   targetsApi targets.js's API (default: window.Targets)
   // Each finding: { id, group: 'form'|'evidence', level: 'problem'|'note', text,
@@ -258,10 +266,19 @@
         section('logEntries'));
     }
 
+    var why = input.map && input.map.reason;
+    if (report.overviewMap === true && (why === 'no-image' || why === 'no-pins')) {
+      add('evidence', 'note', 'map-left-out',
+        'The map of the year’s activity is ticked in Part V, but it will be left out of the PDF: ' +
+          (why === 'no-image' ? 'the property has no image. Add one in Settings.' :
+            'no log entry in this report has a location.'),
+        section('supplemental'));
+    }
+
     return findings;
   }
 
-  var api = { SCOPE_NOTE: SCOPE_NOTE, partLabel: partLabel, check: check };
+  var api = { SCOPE_NOTE: SCOPE_NOTE, partLabel: partLabel, practiceLabel: practiceLabel, check: check };
   if (typeof window !== 'undefined') window.ReportCheck = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
