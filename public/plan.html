@@ -304,19 +304,14 @@ var appData = {};
 var planLoaded = false;
 var planAutoSave = null;
 
-// The plan's section ids (anything not listed is one of Part VIII's) → what
-// the check's buttons call them.
-var PLAN_PARTS = {
-  owner: 'Part I', property: 'Part II', species: 'Part III', goals: 'Part IV',
-  qualifying: 'Part V', deer: 'Part VI', association: 'Part VII'
-};
 var checkPanel = CheckPanel.create({
   scopeNote: PlanCheck.SCOPE_NOTE,
   groups: [
     ['form', 'Is the form filled in?'],
     ['activities', 'Does Part VIII match the practices you ticked?']
   ],
-  goLabel: id => 'Go to ' + (PLAN_PARTS[id] || 'Part VIII'),
+  // The fallback covers a tab opened before plan-check.js had partLabel.
+  goLabel: id => 'Go to ' + (PlanCheck.partLabel ? PlanCheck.partLabel(id) : 'this part'),
   goTo: navTo,
   print: () => window.open('/plan-print', '_blank'),
   keyboard: true

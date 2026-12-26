@@ -53,6 +53,12 @@
     return false;
   }
 
+  // What a section the findings point at is called: anything not named here is
+  // one of Part IV's.
+  function partLabel(id) {
+    return id === 'qualifying' ? 'Part II' : id === 'logEntries' ? 'log entries' : 'Part IV';
+  }
+
   function section(id) { return { type: 'section', id: id }; }
   function link(href, label) { return { type: 'link', href: href, label: label }; }
   function addEntry(type, label) {
@@ -255,7 +261,7 @@
     return findings;
   }
 
-  var api = { SCOPE_NOTE: SCOPE_NOTE, check: check };
+  var api = { SCOPE_NOTE: SCOPE_NOTE, partLabel: partLabel, check: check };
   if (typeof window !== 'undefined') window.ReportCheck = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

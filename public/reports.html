@@ -14,7 +14,11 @@
 <script src="/theme.js"></script>
 <script src="/store.js"></script>
 <script src="/ui.js"></script>
+<script src="/practices.js"></script>
+<script src="/targets.js"></script>
 <script src="/dialog.js"></script>
+<script src="/report-check.js"></script>
+<script src="/check-panel.js"></script>
 <link rel="stylesheet" href="/form-shared.css">
 <style>
 .year-item {
@@ -109,6 +113,7 @@ function fmtEdited(iso) {
 // handlers via data attributes (below) rather than interpolating into inline
 // onclick JS, where HTML-escaping wouldn't stop a breakout.
 async function loadYears() {
+  loadCheckData();
   const res = await (await fetch('/api/years')).json();
   const years = res.years || [];
   const list = document.getElementById('yearsList');
@@ -133,6 +138,48 @@ async function loadYears() {
     </div>
   `;
   }).join('');
+}
+
+// ── Generate PDF ──
+// The report is checked first, as on its own page. The window has to open in
+// the click itself (popup blockers), so what the check reads is loaded with the
+// list, and without it the PDF just opens.
+var checkData = null; // /api/data, once it has loaded
+
+async function loadCheckData() {
+  checkData = null;
+  try {
+    const res = await fetch('/api/data');
+    if (res.ok) checkData = await res.json();
+  } catch (e) { /* printed unchecked */ }
+}
+
+function openReportPdf(year) {
+  window.open('/report-print/' + encodeURIComponent(year), '_blank');
+}
+
+// null in a tab opened before these scripts had what is needed here
+var reportDialog = window.CheckPanel && CheckPanel.dialog && window.ReportCheck && ReportCheck.partLabel ?
+  CheckPanel.dialog({
+    scopeNote: ReportCheck.SCOPE_NOTE,
+    goLabel: id => 'Go to ' + ReportCheck.partLabel(id),
+    goTo: (id, year) => spaGo('/report/' + encodeURIComponent(year) + '#' + id),
+    print: openReportPdf,
+    keyboard: true
+  }) : null;
+
+function printReport(year) {
+  // Own properties only: a year is untrusted text and may be "constructor"
+  const reports = (checkData && checkData.reports) || {};
+  const report = Object.prototype.hasOwnProperty.call(reports, year) ? reports[year] : null;
+  if (!report || !reportDialog) { openReportPdf(year); return; }
+  let findings = [];
+  try {
+    findings = ReportCheck.check({
+      report: report, plan: checkData.plan, log: checkData.log || [], targets: checkData.targets, year: year
+    });
+  } catch (e) { console.error(e); } // a failed check must not stop the printing
+  reportDialog.print(findings, year);
 }
 
 async function createReport() {
@@ -198,7 +245,7 @@ document.getElementById('yearsList').addEventListener('click', function(ev) {
   if (!btn) return;
   const year = btn.getAttribute('data-year');
   if (btn.getAttribute('data-action') === 'print') {
-    window.open('/report-print/' + encodeURIComponent(year), '_blank');
+    printReport(year);
   } else if (btn.getAttribute('data-action') === 'delete') {
     openDeleteModal(year);
   }

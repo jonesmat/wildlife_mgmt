@@ -9,7 +9,7 @@
 // the optional Google Drive sync (/oauth/* and *.googleapis.com) is always
 // network-only.
 
-var CACHE = 'wm-shell-v13';
+var CACHE = 'wm-shell-v14';
 
 // Core shell precached on install so the app opens offline even on a page the
 // user hasn't visited yet. Parameterized routes (/report/:year, /yearbook/:year)

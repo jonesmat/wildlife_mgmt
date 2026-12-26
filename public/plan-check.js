@@ -109,6 +109,14 @@
       } }
   ];
 
+  // The page's section ids → the part of the form each one is. Anything not
+  // listed is one of Part VIII's.
+  var PARTS = {
+    owner: 'Part I', property: 'Part II', species: 'Part III', goals: 'Part IV',
+    qualifying: 'Part V', deer: 'Part VI', association: 'Part VII'
+  };
+  function partLabel(id) { return PARTS[id] || 'Part VIII'; }
+
   function obj(v) { return v && typeof v === 'object' ? v : {}; }
 
   // Text and number fields; an object can't be the answer to one.
@@ -337,7 +345,7 @@
     return findings;
   }
 
-  var api = { SCOPE_NOTE: SCOPE_NOTE, FORM: FORM, check: check };
+  var api = { SCOPE_NOTE: SCOPE_NOTE, FORM: FORM, partLabel: partLabel, check: check };
   if (typeof window !== 'undefined') window.PlanCheck = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

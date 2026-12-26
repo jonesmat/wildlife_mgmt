@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const practices = require('../public/practices.js');
 const reportCheck = require('../public/report-check.js');
-const { check, FORM, SCOPE_NOTE } = require('../public/plan-check.js');
+const { check, partLabel, FORM, SCOPE_NOTE } = require('../public/plan-check.js');
 const { PUBLIC, createBrowser, plain } = require('./harness');
 
 const { PRACTICES, PRACTICE_PLAN_KEYS } = practices;
@@ -121,6 +121,13 @@ test('every finding points at a section that is on the page', async () => {
     assert.equal(f.target.type, 'section');
     assert.ok(sections.includes(f.target.id), f.target.id);
   }
+});
+
+test('every section a finding can point at has a name for its button', () => {
+  const sections = ['owner', 'property', 'species', 'goals', 'qualifying', 'deer', 'association', ...FORM.map((f) => f.section)];
+  assert.equal(new Set(sections).size, 14); // as many as the test above finds
+  assert.deepEqual(sections.map(partLabel), ['Part I', 'Part II', 'Part III', 'Part IV', 'Part V', 'Part VI', 'Part VII',
+    'Part VIII', 'Part VIII', 'Part VIII', 'Part VIII', 'Part VIII', 'Part VIII', 'Part VIII']);
 });
 
 test('blank plan years are a problem', async () => {
